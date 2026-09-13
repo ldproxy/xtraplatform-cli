@@ -365,7 +365,7 @@ public class EntitiesHandler {
         .collect(Collectors.toList());
   }
 
-  private static String normalize(LdproxyCfg ldproxyCfg, String path) {
+  static String normalize(LdproxyCfg ldproxyCfg, String path) {
     Path normalized = Path.of(path).normalize();
 
     if (normalized.isAbsolute()) {

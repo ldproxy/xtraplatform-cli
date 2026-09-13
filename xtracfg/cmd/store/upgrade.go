@@ -38,12 +38,15 @@ No changes are made without confirmation (unless --yes is set).`,
 			fmt.Fprint(os.Stdout, "\n", "Upgrading entities", "\n")
 			entitiesErr := runUpgrade(store, "entities", map[string]interface{}{"force": strconv.FormatBool(*force)})
 
+			fmt.Fprint(os.Stdout, "\n", "Upgrading values", "\n")
+			valuesErr := runUpgrade(store, "values", map[string]interface{}{"force": strconv.FormatBool(*force)})
+
 			fmt.Fprint(os.Stdout, "\n", "Upgrading layout", "\n")
 			layoutErr := runUpgrade(store, "layout", nil)
 
 			fmt.Fprint(os.Stdout, "\n")
 
-			return errors.Join(cfgErr, entitiesErr, layoutErr)
+			return errors.Join(cfgErr, entitiesErr, valuesErr, layoutErr)
 		},
 	}
 
@@ -113,6 +116,38 @@ No changes are made without confirmation (unless --yes is set).`,
 		},
 	}
 
+	upgradeValues := &cobra.Command{
+		Use:   "values [path]",
+		Short: "Upgrade values in the store source",
+		Long: `Upgrades value configurations like stored queries with deprecated settings.
+To upgrade only a single value, pass the path to the file relative to the source as argument.
+No changes are made without confirmation (unless --yes is set).`,
+		Example: name + " upgrade values -v \n" + name + " upgrade values -v store/values/queries/api/query.json",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) > 1 {
+				return errors.New("only one argument expected")
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if *debug {
+				fmt.Fprint(os.Stdout, "Upgrading values in the store source: ", store.Label(), "\n")
+			}
+			path := ""
+			if len(args) > 0 {
+				path = args[0]
+			}
+
+			if err := runUpgrade(store, "values", map[string]interface{}{"force": strconv.FormatBool(*force), "path": path}); err != nil {
+				return err
+			}
+
+			fmt.Fprint(os.Stdout, "\n")
+
+			return nil
+		},
+	}
+
 	upgradeLayout := &cobra.Command{
 		Use:   "layout",
 		Short: "Upgrade layout of the store source",
@@ -136,6 +171,7 @@ No changes are made without confirmation (unless --yes is set).`,
 
 	upgrade.AddCommand(upgradeCfg)
 	upgrade.AddCommand(upgradeEntities)
+	upgrade.AddCommand(upgradeValues)
 	upgrade.AddCommand(upgradeLayout)
 
 	return upgrade
