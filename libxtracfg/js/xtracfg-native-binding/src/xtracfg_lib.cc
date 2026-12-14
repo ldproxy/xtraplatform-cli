@@ -1,16 +1,28 @@
 #include <napi.h>
 #include <libxtracfg.h>
+#include <cstdio>
+#include <cstdlib>
 
 using namespace Napi;
 
 // Globale Variable für die Callback-Referenz
 Napi::FunctionReference callbackRef;
 
+// Called synchronously from inside xtracfg_execute on the JS main thread, with JVM frames
+// on the stack below us, so a JS exception must never propagate out of here.
 void Progress(const char* progress) {
-  Napi::Env env = callbackRef.Env();
+  if (callbackRef.IsEmpty()) {
+    return;
+  }
 
-  // Rufe die gespeicherte JavaScript-Funktion mit einem String auf
-  callbackRef.Call(env.Global(), { Napi::String::New(env, progress) });
+  Napi::Env env = callbackRef.Env();
+  Napi::HandleScope scope(env);
+
+  try {
+    callbackRef.Call(env.Global(), { Napi::String::New(env, progress) });
+  } catch (const Napi::Error& error) {
+    fprintf(stderr, "xtracfg progress listener threw: %s\n", error.Message().c_str());
+  }
 }
 
 
@@ -30,25 +42,31 @@ Napi::String ExecuteCommand(const Napi::CallbackInfo& info) {
   int err;
   char* result2 = xtracfg_execute(command.c_str(), &err);
 
-  // Überprüfen Sie auf Fehler
-  if (err != 0) {
-    Napi::Error::New(env, "Error executing command").ThrowAsJavaScriptException();
+  if (result2 == nullptr) {
+    Napi::Error::New(env, "Error executing command: out of memory").ThrowAsJavaScriptException();
     return Napi::String::New(env, "");
   }
 
-  // Erstellen Sie das Ergebnis als Napi::String
-  Napi::String result = Napi::String::New(env, result2);
-
-  // Geben Sie den Speicher frei
+  std::string output(result2);
   free(result2);
 
-  return result;
+  if (err != 0) {
+    Napi::Error::New(env, "Error executing command: " + output).ThrowAsJavaScriptException();
+    return Napi::String::New(env, "");
+  }
+
+  return Napi::String::New(env, output);
 }
 
 void Subscribe(const Napi::CallbackInfo& info) {
   Napi::Env env = info.Env();
 
-  // Überprüfen, ob das Argument eine Funktion ist
+  if (info[0].IsNull() || info[0].IsUndefined()) {
+    xtracfg_progress_subscribe(nullptr);
+    callbackRef.Reset();
+    return;
+  }
+
   if (!info[0].IsFunction()) {
     Napi::TypeError::New(env, "Function expected").ThrowAsJavaScriptException();
     return;
@@ -64,6 +82,8 @@ void Subscribe(const Napi::CallbackInfo& info) {
 
 
 void Cleanup(void* arg) {
+  xtracfg_progress_subscribe(nullptr);
+  callbackRef.Reset();
   xtracfg_cleanup();
 }
 
