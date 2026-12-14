@@ -8,7 +8,6 @@ import de.ii.xtraplatform.values.domain.Identifier;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.text.MessageFormat;
 import java.util.*;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -109,9 +108,10 @@ public class Validation extends Messages {
   private static Error copyWith(Error msg, String newMessage) {
     return new Error.Builder()
         .keyword(msg.getKeyword())
+        .messageKey(msg.getMessageKey())
         .instanceLocation(msg.getInstanceLocation())
-        .format(new MessageFormat(""))
-        .message(newMessage)
+        .property(msg.getProperty())
+        .messageSupplier(() -> newMessage)
         .schemaLocation(msg.getSchemaLocation())
         .build();
   }
@@ -302,8 +302,7 @@ public class Validation extends Messages {
         .keyword(REDUNDANT)
         .instanceLocation(nodePath)
         .property(parts[parts.length - 1])
-        .arguments(parts[parts.length - 1])
-        .format(new MessageFormat("{0}.{1}: is redundant and can be removed"))
+        .messageSupplier(() -> String.format("$.%s: is redundant and can be removed", path))
         .build();
   }
 }

@@ -43,6 +43,19 @@ class ValidationTest {
     assertEquals(List.of("connectionInfo.host"), redundantPaths(validation));
   }
 
+  @Test
+  void redundantSettingIsReportedWithItsFullPath() {
+    Validation validation = validation();
+
+    validation.validateRedundant(
+        Map.of("id", "foo", "connectionInfo", Map.of("dialect", "PGIS", "host", "db")),
+        Map.of("id", "foo", "connectionInfo", Map.of("host", "db")));
+
+    assertEquals(
+        List.of("$.connectionInfo.dialect: is redundant and can be removed"),
+        validation.getWarnings());
+  }
+
   private static Validation validation() {
     return new Validation(
         EntitiesHandler.Type.Entity,

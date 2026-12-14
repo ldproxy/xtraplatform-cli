@@ -6,7 +6,6 @@ import de.ii.ldproxy.cfg.DeprecatedKeyword;
 import de.ii.ldproxy.cfg.LdproxyCfg;
 import java.io.IOException;
 import java.nio.file.Path;
-import java.text.MessageFormat;
 import java.util.*;
 import shadow.com.networknt.schema.Error;
 import shadow.com.networknt.schema.keyword.KeywordType;
@@ -110,16 +109,25 @@ public class CfgValidation extends Messages {
   static Error redundant(String path) {
     return new Error.Builder()
         .keyword(REDUNDANT)
-        .instanceLocation(new NodePath(PathType.JSON_PATH).append(path))
-        .format(new MessageFormat("$.{0}: is redundant and can be removed"))
+        .instanceLocation(jsonPath(path))
+        .messageSupplier(() -> String.format("$.%s: is redundant and can be removed", path))
         .build();
   }
 
   static Error deprecated(String path) {
     return new Error.Builder()
         .keyword(DeprecatedKeyword.KEYWORD)
-        .instanceLocation(new NodePath(PathType.JSON_PATH).append(path))
-        .format(new MessageFormat("$.{0}: is deprecated and should be upgraded"))
+        .messageKey(DeprecatedKeyword.KEYWORD)
+        .instanceLocation(jsonPath(path))
+        .messageSupplier(() -> String.format("$.%s: is deprecated and should be upgraded", path))
         .build();
+  }
+
+  private static NodePath jsonPath(String dottedPath) {
+    NodePath nodePath = new NodePath(PathType.JSON_PATH);
+    for (String segment : dottedPath.split("\\.")) {
+      nodePath = nodePath.append(segment);
+    }
+    return nodePath;
   }
 }
