@@ -37,7 +37,12 @@ export const getType = (
     if (schema.type === "array" && schema.items) {
       return getLanguageType(
         DataType.ARRAY,
-        getType(schema.items as DefinitionOrBoolean, getLanguageType, suffixNs)
+        getType(
+          schema.items as DefinitionOrBoolean,
+          getLanguageType,
+          suffixNs,
+          identifiersPrefix
+        )
       );
     }
     const type =

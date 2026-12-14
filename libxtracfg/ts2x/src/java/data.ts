@@ -34,6 +34,16 @@ const getLanguageTypeJava = (type: DataType, innerType?: string): string => {
   }
 };
 
+const parameterList = (
+  props: Defs,
+  toType: (entry: Definition) => string,
+  indent: string
+) =>
+  props
+    .filter(([, entry]) => !isConst(entry))
+    .map(([key, entry]) => `\n${indent}${toType(entry)} ${key}`)
+    .join(",");
+
 export const generateDataRecord =
   (schema: Definition, suffixNs: string[] = [], intface?: string): Generator =>
   (name: string, pkg: string): string => {
@@ -45,32 +55,12 @@ export const generateDataRecord =
     let code = `
 package ${pkg};
 
-public record ${name}(`;
-    let i = 0;
-    for (const [key, entry] of props) {
-      i++;
-      if (isConst(entry)) {
-        continue;
-      }
-      const comma = i <= Object.keys(properties).length - 1 ? "," : "";
-      code += `
-    ${toType(entry)} ${key}${comma}`;
-    }
+public record ${name}(${parameterList(props, toType, "    ")}`;
 
     code += `
   )${intface ? ` implements ${intface}` : ""} {
 
-public ${name}(`;
-    let j = 0;
-    for (const [key, entry] of props) {
-      j++;
-      if (isConst(entry)) {
-        continue;
-      }
-      const comma = j <= Object.keys(properties).length - 1 ? "," : "";
-      code += `
-  ${toType(entry)} ${key}${comma}`;
-    }
+public ${name}(${parameterList(props, toType, "  ")}`;
 
     code += `
 ) {`;
@@ -133,17 +123,7 @@ private final ${toType(entry)} ${key};`;
 
     code += `
 
-public ${name}(`;
-    let i = 0;
-    for (const [key, entry] of props) {
-      i++;
-      if (isConst(entry)) {
-        continue;
-      }
-      const comma = i <= Object.keys(properties).length - 1 ? "," : "";
-      code += `
-  ${toType(entry)} ${key}${comma}`;
-    }
+public ${name}(${parameterList(props, toType, "  ")}`;
 
     code += `
 ) {`;

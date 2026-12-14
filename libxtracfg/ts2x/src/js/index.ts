@@ -1,4 +1,4 @@
-import { Definition } from "typescript-json-schema";
+import { Definition, DefinitionOrBoolean } from "typescript-json-schema";
 
 import {
   validationKeywordsBoolean,
@@ -23,8 +23,8 @@ const generateValidators = (schema: Definition) => {
 
   let code = `
 import { Ajv, ValidateFunction } from "ajv";
-import schema from "./schema.json" assert { type: "json" };
-import { ${Object.keys(definitions).join(", ")} } from "../index.ts";
+
+const schema = ${JSON.stringify(schema, null, 2)};
 
 const ajv = new Ajv();
 ajv.addSchema(schema);
@@ -97,32 +97,65 @@ const validators: { [key: string]: ValidateFunction } = {
   for (const [ns, entries] of Object.entries(definitions)) {
     for (const [key, def] of Object.entries(entries)) {
       code += `
-export const validate${ns}${key} = (data: any) => validate(validators['${ns}/${key}'], data, '${ns}.${key}');
+export const ${validatorName(ns, key)} = (data: any) => validate(validators['${ns}/${key}'], data, '${ns}.${key}');
               `;
     }
   }
 
-  for (const [ns, entries] of Object.entries(definitions)) {
-    if (ns !== "Command") {
+  code += generateCommandValidator(schema, "Command");
+
+  return code;
+};
+
+const validatorName = (ns: string, key: string) =>
+  `validate${ns}${key.replaceAll(".", "")}`;
+
+const generateCommandValidator = (schema: Definition, ns: string) => {
+  const entries = namespaceEntries(schema, ns);
+  const discriminator = entries.find(([, def]) => def.discriminator)?.[1]
+    .discriminator;
+
+  if (!discriminator) {
+    return "";
+  }
+
+  let code = `
+export const validate${ns} = (data: any) => {
+  switch (data?.${discriminator}) {`;
+
+  for (const [key, def] of entries) {
+    const value = constValue(schema, def.properties?.[discriminator]);
+    if (value === undefined) {
       continue;
     }
     code += `
-export const validate${ns} = (data: ${ns}.Base) => {
-            `;
-    for (const [key, def] of Object.entries(entries)) {
-      if (key === "Base") {
-        continue;
-      }
-      code += `
-  if (data instanceof ${ns}.${key}) {validate${ns}${key}(data); return;}
-              `;
-    }
-
-    code += `
-  throw new Error("invalid Command");
-};
-            `;
+    case "${value}":
+      ${validatorName(ns, key)}(data);
+      return;`;
   }
 
+  code += `
+  }
+
+  throw new Error("invalid ${ns}");
+};
+`;
+
   return code;
+};
+
+const namespaceEntries = (schema: Definition, ns: string) =>
+  Object.entries(schema.definitions?.[ns] || {});
+
+const constValue = (schema: Definition, property?: DefinitionOrBoolean) => {
+  if (typeof property !== "object") {
+    return undefined;
+  }
+  if (!property.$ref) {
+    return property.const;
+  }
+  const [ns, key] = property.$ref.replace("#/definitions/", "").split("/");
+  const target = namespaceEntries(schema, ns).find(([k]) => k === key)?.[1];
+
+  return typeof target === "object" ? target.const : undefined;
 };

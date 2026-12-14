@@ -40,7 +40,7 @@ export const generateGo = (
 
     for (const [key, def] of Object.entries(entries)) {
       if (dataNs.includes(ns) && def && def.interface) {
-        const intface = getName(key, ns);
+        const intface = key;
 
         if (!def.anyOf) {
           nsInterface = intface;
@@ -107,7 +107,7 @@ const generateFile = (
 ) => {
   const dir = pkg.replaceAll(".", "/");
   const file = getName(name, ns, filePrefixes);
-  const code = generate(getName(name), pkg);
+  const code = generate(name, pkg);
 
   return { path: `${dir}/${file}.go`, content: code };
 };
