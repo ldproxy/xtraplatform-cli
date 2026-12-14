@@ -185,8 +185,7 @@ public class Validation extends Messages {
         getMessages().stream()
             .flatMap(
                 vm -> {
-                  String prefix = vm.getInstanceLocation().toString() + ".";
-                  String path = prefix.substring(2) + vm.getProperty();
+                  String path = dottedPath(vm);
                   // allow single values instead of list like yaml parser
                   return Stream.of(path, path.replaceAll("\\[0\\]", ""));
                 })
@@ -208,6 +207,33 @@ public class Validation extends Messages {
         addMessage(redundant(path));
       }
     }
+  }
+
+  private static String dottedPath(Error vm) {
+    NodePath location = vm.getInstanceLocation();
+    StringBuilder path = new StringBuilder();
+
+    for (int i = 0; i < location.getNameCount(); i++) {
+      Object element = location.getElement(i);
+      if (element instanceof Integer index) {
+        path.append('[').append(index).append(']');
+      } else {
+        appendSegment(path, element.toString());
+      }
+    }
+
+    if (Objects.nonNull(vm.getProperty())) {
+      appendSegment(path, vm.getProperty());
+    }
+
+    return path.toString();
+  }
+
+  private static void appendSegment(StringBuilder path, String segment) {
+    if (!path.isEmpty()) {
+      path.append('.');
+    }
+    path.append(segment);
   }
 
   private static List<String> paths(Map<String, Object> map, String prefix) {

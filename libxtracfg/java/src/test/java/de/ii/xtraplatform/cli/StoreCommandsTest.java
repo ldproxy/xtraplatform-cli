@@ -125,7 +125,7 @@ class StoreCommandsTest {
     assertTrue(
         messages(response)
             .contains(
-                "Overrides configuration has unknown and redundant settings:"
+                "Overrides configuration has unknown settings:"
                     + " entities/overrides/providers/foo.yml"),
         response.toString());
   }
