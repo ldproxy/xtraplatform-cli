@@ -1,0 +1,51 @@
+{
+  "id": "strassen-unfaelle-2019",
+  "title": "Straßen mit den meisten Unfälle 2019",
+  "description": "Liefert die Straßen in beliebigem Ort mit den meisten Unfällen im Jahr 2019.",
+  "collections": ["unfaelle2"],
+  "filterCrs": "http://www.opengis.net/def/crs/OGC/1.3/CRS84",
+  "filter": {
+    "op": "and",
+    "args": [
+      {
+        "op": "between",
+        "args": [
+          { "property": "unfzeit" },
+          "2019-01-01T00:00:00",
+          "2019-12-31T23:59:59"
+        ]
+      },
+      {
+        "op": "s_intersects",
+        "args": [
+          { "property": "geometry" },
+          { "$parameter": { "$ref": "#/parameters/bbox" } }
+        ]
+      }
+    ]
+  },
+  "parameters": {
+    "bbox": {
+      "title": "Bounding Box",
+      "description": "Die Bounding Box als Array: [minLon, minLat, maxLon, maxLat]. Der Bereich, in dem nach Unfällen gesucht werden soll.",
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": { "type": "number" },
+      "default": [7.02, 50.65, 7.18, 50.77]
+    }
+  },
+  "limit": {
+    "$parameter": {
+      "limit": {
+        "title": "Maximale Anzahl an Objekten",
+        "description": "Maximale Anzahl der zurückgegebenen Objekte.",
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000,
+        "default": 1000
+      }
+    }
+  },
+  "properties": ["abs.strasse.bez"]
+}

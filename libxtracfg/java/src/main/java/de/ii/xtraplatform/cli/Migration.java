@@ -2,7 +2,6 @@ package de.ii.xtraplatform.cli;
 
 import de.ii.xtraplatform.values.domain.Identifier;
 import java.nio.file.Path;
-import java.text.MessageFormat;
 import java.util.Objects;
 import shadow.com.networknt.schema.Error;
 import shadow.com.networknt.schema.path.NodePath;
@@ -46,8 +45,7 @@ public class Migration extends Messages {
     return new Error.Builder()
         .keyword(MIGRATION)
         .instanceLocation(new NodePath(PathType.JSON_PATH).append(path))
-        .arguments(message)
-        .format(new MessageFormat("{0}: {1}"))
+        .messageSupplier(() -> String.format("%s: %s", path, message))
         .build();
   }
 }
