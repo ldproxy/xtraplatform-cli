@@ -15,10 +15,12 @@ import "C"
 import (
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"unsafe"
 )
 
@@ -29,42 +31,45 @@ var res string
 
 // Store is
 type Store struct {
-	source   *string
-	driver   *string
-	verbose  *bool
-	debug    *bool
-	Progress *chan string
+	source  *string
+	driver  *string
+	verbose *bool
+	debug   *bool
+	initErr error
 }
 
-var progress_chan chan string
+var progressListener atomic.Pointer[func(msg string)]
+
+// OnProgress registers the listener for progress messages of running commands, nil removes it.
+// The listener is called on the thread executing the command, so it must not block.
+func OnProgress(listener func(msg string)) {
+	if listener == nil {
+		progressListener.Store(nil)
+		return
+	}
+	progressListener.Store(&listener)
+}
 
 //export progress
 func progress(msg *C.char) {
-	progress_chan <- C.GoString(msg)
+	if listener := progressListener.Load(); listener != nil {
+		(*listener)(C.GoString(msg))
+	}
 }
 
-func xtracfg_init() {
-	progress_chan = make(chan string, 16)
-	/*go func() {
-		for {
-			msg, more := <-progress_chan
-			if !more {
-				return
-			}
+func xtracfg_init() error {
+	if C.xtracfg_init() != 0 {
+		return errors.New("could not start the embedded Java VM")
+	}
 
-			log.Println("PROGRESS", msg)
-		}
-	}()*/
-
-	C.xtracfg_init()
 	C.xtracfg_progress_subscribe((C.progress_callback)(unsafe.Pointer(C.progress)))
+
+	return nil
 }
 
 // New is
 func New(source *string, driver *string, verbose *bool, debug *bool) *Store {
-	xtracfg_init()
-
-	return &Store{source: source, driver: driver, debug: debug, verbose: verbose, Progress: &progress_chan}
+	return &Store{source: source, driver: driver, debug: debug, verbose: verbose, initErr: xtracfg_init()}
 }
 
 // Label is
@@ -99,7 +104,7 @@ func (store Store) Connect() error {
 	response, err := store.request(params, "connect")
 
 	if err == nil && response.Error != nil {
-		err = fmt.Errorf(*response.Error)
+		err = errors.New(*response.Error)
 	}
 
 	if err == nil {
@@ -167,20 +172,48 @@ func (store Store) request(parameters map[string]interface{}, command string, su
 }
 
 func (store Store) Request(request []byte) (response []byte) {
-	request2 := string(request)
-
 	if *store.debug {
-		fmt.Println("->", request2)
+		fmt.Println("->", string(request))
 	}
 
-	var err C.int
-	r := C.xtracfg_execute(C.CString(request2), &err)
-	response = []byte(C.GoString(r))
-	C.free(unsafe.Pointer(r))
+	response, err := execute(request, store.initErr)
+
+	if err != nil {
+		response = errorResponse(err)
+	}
 
 	if *store.debug {
 		fmt.Println("<-", string(response))
 	}
+
+	return response
+}
+
+func execute(request []byte, initErr error) ([]byte, error) {
+	if initErr != nil {
+		return nil, initErr
+	}
+
+	command := C.CString(string(request))
+	defer C.free(unsafe.Pointer(command))
+
+	var failed C.int
+	result := C.xtracfg_execute(command, &failed)
+
+	if result == nil {
+		return nil, errors.New("xtracfg_execute returned no result")
+	}
+	defer C.free(unsafe.Pointer(result))
+
+	if failed != 0 {
+		return nil, errors.New(C.GoString(result))
+	}
+
+	return []byte(C.GoString(result)), nil
+}
+
+func errorResponse(err error) []byte {
+	response, _ := json.Marshal(map[string]string{"error": err.Error()})
 
 	return response
 }

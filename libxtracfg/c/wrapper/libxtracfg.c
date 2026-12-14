@@ -5,20 +5,50 @@
 #include "../include/libxtracfg.h"
 
 JavaVM *jvm = NULL;
-JNIEnv *env = NULL;
 progress_callback progress_cb = NULL;
+
+static char* copy_string(const char* source) {
+  size_t size = strlen(source) + 1;
+  char* copy = malloc(size);
+
+  if (copy != NULL) {
+    memcpy(copy, source, size);
+  }
+
+  return copy;
+}
+
+static int clear_exception(JNIEnv *env) {
+  if (!(*env)->ExceptionCheck(env)) {
+    return 0;
+  }
+
+  (*env)->ExceptionDescribe(env);
+  (*env)->ExceptionClear(env);
+
+  return 1;
+}
 
 // called from java with progress, pass to callback
 JNIEXPORT void JNICALL Java_de_ii_xtraplatform_cli_Cli_00024NativeProgress_update
   (JNIEnv *env2, jobject obj, jstring update) {
-    if (progress_cb != NULL) {
-      const char* msg = (*env)->GetStringUTFChars(env, update, NULL);
-
-      progress_cb(msg);
+    if (progress_cb == NULL || update == NULL) {
+      return;
     }
+
+    const char* msg = (*env2)->GetStringUTFChars(env2, update, NULL);
+
+    if (msg == NULL) {
+      return;
+    }
+
+    progress_cb(msg);
+
+    (*env2)->ReleaseStringUTFChars(env2, update, msg);
   }
 
 int xtracfg_init() {
+  JNIEnv *env;
   JavaVMInitArgs vm_args;
   JavaVMOption options[1];
   vm_args.version = JNI_VERSION_10;
@@ -29,7 +59,8 @@ int xtracfg_init() {
   jint res = JNI_CreateJavaVM(&jvm, (void**)&env, &vm_args);
 
   if (JNI_OK != res) {
-    printf("ERR\n");
+    jvm = NULL;
+    fprintf(stderr, "Could not create Java VM: %d\n", res);
     return 1;
   }
 
@@ -37,7 +68,7 @@ int xtracfg_init() {
 }
 
 void xtracfg_cleanup() {
-  if (jvm != NULL) { 
+  if (jvm != NULL) {
     (*jvm)->DestroyJavaVM(jvm);
   }
 }
@@ -46,37 +77,77 @@ void xtracfg_progress_subscribe(progress_callback callback) {
   progress_cb = callback;
 }
 
-char* xtracfg_execute(const char* command, int* err) {
-  if (jvm == NULL) {
-    *err = 1;
-    return "Not intialized";
-  }
-
-  jint res = (*jvm)->AttachCurrentThread(jvm, (void**)&env, NULL);
-
-  if (JNI_OK != res) {
-    *err = 1;
-    return "Could not attach thread";
-  }
-
+static char* call_execute(JNIEnv *env, const char* command, int* err) {
   jclass cls = (*env)->FindClass(env, "de/ii/xtraplatform/cli/XtraCfg");
+
+  if (cls == NULL) {
+    clear_exception(env);
+    return copy_string("Could not find class XtraCfg");
+  }
+
   jmethodID mid = (*env)->GetStaticMethodID(env, cls, "execute", "(Ljava/lang/String;)Ljava/lang/String;");
-  //printf("JVM %d %d\n", cls, mid);
+
+  if (mid == NULL) {
+    clear_exception(env);
+    return copy_string("Could not find method XtraCfg.execute");
+  }
 
   jstring command2 = (*env)->NewStringUTF(env, command);
+
+  if (command2 == NULL) {
+    clear_exception(env);
+    return copy_string("Could not convert command to a Java string");
+  }
 
   jstring result2 = (jstring)(*env)->CallStaticObjectMethod(env, cls, mid, command2);
 
   (*env)->DeleteLocalRef(env, command2);
 
+  if (clear_exception(env)) {
+    return copy_string("XtraCfg.execute threw an exception");
+  }
+
+  if (result2 == NULL) {
+    return copy_string("XtraCfg.execute returned null");
+  }
+
   const char* result = (*env)->GetStringUTFChars(env, result2, NULL);
 
-  char *result3 = malloc(strlen(result) + 1);
-  strcpy(result3,result);
-  //printf("%s", result3);
+  if (result == NULL) {
+    clear_exception(env);
+    (*env)->DeleteLocalRef(env, result2);
+    return copy_string("Could not read the result of XtraCfg.execute");
+  }
+
+  char* result3 = copy_string(result);
+
+  (*env)->ReleaseStringUTFChars(env, result2, result);
+  (*env)->DeleteLocalRef(env, result2);
+
+  if (result3 != NULL) {
+    *err = 0;
+  }
+
+  return result3;
+}
+
+char* xtracfg_execute(const char* command, int* err) {
+  *err = 1;
+
+  if (jvm == NULL) {
+    return copy_string("Not initialized");
+  }
+
+  JNIEnv *env;
+  jint res = (*jvm)->AttachCurrentThread(jvm, (void**)&env, NULL);
+
+  if (JNI_OK != res) {
+    return copy_string("Could not attach thread");
+  }
+
+  char* result = call_execute(env, command, err);
 
   (*jvm)->DetachCurrentThread(jvm);
 
-  *err = 0;
-  return result3;
+  return result;
  }

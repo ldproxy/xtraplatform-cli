@@ -3,90 +3,105 @@ package util
 import (
 	"log"
 	"net/http"
+	"time"
 
 	"github.com/gorilla/websocket"
 	"github.com/interactive-instruments/xtraplatform-cli/libxtracfg/go/xtracfg"
 )
 
-var store xtracfg.Store
+const (
+	outgoingBuffer = 16
+	writeTimeout   = 10 * time.Second
+)
 
-func OpenWebsocket(store2 xtracfg.Store, port string) {
-	store = store2
+type executeFunc func(request []byte) (response []byte)
 
-	handler := newLimitHandler(1, http.HandlerFunc(wsEndpoint))
+type progressSubscriber func(listener func(msg string))
+
+func OpenWebsocket(store xtracfg.Store, port string) {
+	handler := newLimitHandler(1, websocketHandler(store.Request, xtracfg.OnProgress))
 
 	log.Fatal(http.ListenAndServe(port, handler))
 }
 
-// We'll need to define an Upgrader
-// this will require a Read and Write buffer size
 var upgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
 	WriteBufferSize: 1024,
+	CheckOrigin:     func(r *http.Request) bool { return true },
 }
 
-const WS_CLOSED = "WS_CLOSED"
+func websocketHandler(execute executeFunc, onProgress progressSubscriber) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ws, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			log.Println(err)
+			return
+		}
+		defer ws.Close()
 
-func wsEndpoint(w http.ResponseWriter, r *http.Request) {
-	upgrader.CheckOrigin = func(r *http.Request) bool { return true }
+		log.Println("Client Connected")
 
-	// upgrade this connection to a WebSocket
-	// connection
-	ws, err := upgrader.Upgrade(w, r, nil)
-	if err != nil {
-		log.Println(err)
+		serve(ws, execute, onProgress)
+
+		log.Println("Client Disconnected")
 	}
-
-	log.Println("Client Connected")
-
-	// listen indefinitely for new  progress messages coming from the store and pass them to the websocket
-	progress_writer(ws)
-
-	log.Println("reading")
-
-	// listen indefinitely for new messages coming through on our WebSocket connection
-	reader(ws)
-
-	*store.Progress <- WS_CLOSED
-
-	log.Println("done reading")
 }
 
-func reader(conn *websocket.Conn) {
-	for {
-		// read in a message
-		_, request, err := conn.ReadMessage()
+// serve funnels progress messages and responses through one writer goroutine,
+// because a websocket connection supports only one concurrent writer.
+// Progress is dropped when the writer can't keep up, so it never blocks the running command.
+func serve(ws *websocket.Conn, execute executeFunc, onProgress progressSubscriber) {
+	outgoing := make(chan []byte, outgoingBuffer)
+	stop := make(chan struct{})
+	writerDone := make(chan struct{})
 
+	go writer(ws, outgoing, stop, writerDone)
+
+	onProgress(func(msg string) {
+		select {
+		case outgoing <- []byte(msg):
+		default:
+		}
+	})
+
+	defer func() {
+		onProgress(nil)
+		close(stop)
+		<-writerDone
+	}()
+
+	for {
+		_, request, err := ws.ReadMessage()
 		if err != nil {
 			log.Println("ERR1", err)
 			return
 		}
 
-		response := store.Request(request)
+		response := execute(request)
 
-		if err := conn.WriteMessage(websocket.TextMessage, response); err != nil {
-			log.Println("ERR2", err)
+		select {
+		case outgoing <- response:
+		case <-writerDone:
 			return
 		}
-
 	}
 }
 
-func progress_writer(conn *websocket.Conn) {
-	go func() {
-		for {
-			msg, more := <-*store.Progress
-			if !more || msg == WS_CLOSED {
-				log.Println("ERR5", more, msg)
-				return
-			}
+func writer(ws *websocket.Conn, outgoing <-chan []byte, stop <-chan struct{}, done chan<- struct{}) {
+	defer close(done)
 
-			if err := conn.WriteMessage(websocket.TextMessage, []byte(msg)); err != nil {
+	for {
+		select {
+		case msg := <-outgoing:
+			ws.SetWriteDeadline(time.Now().Add(writeTimeout))
+			if err := ws.WriteMessage(websocket.TextMessage, msg); err != nil {
 				log.Println("ERR3", err)
 				return
 			}
+		case <-stop:
+			return
 		}
-	}()
+	}
 }
 
 type limitHandler struct {
@@ -97,8 +112,8 @@ type limitHandler struct {
 func (h *limitHandler) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	select {
 	case <-h.connc:
+		defer func() { h.connc <- struct{}{} }()
 		h.handler.ServeHTTP(w, req)
-		h.connc <- struct{}{}
 	default:
 		http.Error(w, "503 too busy", http.StatusServiceUnavailable)
 	}
