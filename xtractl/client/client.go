@@ -6,9 +6,14 @@ import (
 	"io"
 	"io/ioutil"
 	"net/http"
+	"net/url"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 )
+
+const requestTimeout = 30 * time.Second
 
 // Client is
 type Client struct {
@@ -47,7 +52,7 @@ type LogStatus struct {
 
 // New is
 func New(host *string, port *int, password *string, debug *bool) *Client {
-	return &Client{protocol: "http", host: host, port: port, password: password, debug: debug, httpClient: &http.Client{}}
+	return &Client{protocol: "http", host: host, port: port, password: password, debug: debug, httpClient: &http.Client{Timeout: requestTimeout}}
 }
 
 // Login is
@@ -117,9 +122,10 @@ func (client Client) EntitiesJson() ([]byte, error) {
 // Reload is
 func (client Client) Reload(ids []string, types []string, force bool) error {
 
-	query := fmt.Sprintf("?ids=%s&types=%s&force=%t", strings.Join(ids, ","), strings.Join(types, ","), force)
+	query := entitiesQuery(ids, types)
+	query.Set("force", strconv.FormatBool(force))
 
-	_, err := client.Request("/tasks/reload-entities"+query, "POST", true, nil, "")
+	_, err := client.Request(withQuery("/tasks/reload-entities", query), "POST", true, nil, "")
 
 	return err
 }
@@ -127,9 +133,10 @@ func (client Client) Reload(ids []string, types []string, force bool) error {
 // Start is
 func (client Client) Start(ids []string, types []string) error {
 
-	query := fmt.Sprintf("?ids=%s&types=%s&enabled=true", strings.Join(ids, ","), strings.Join(types, ","))
+	query := entitiesQuery(ids, types)
+	query.Set("enabled", "true")
 
-	_, err := client.Request("/tasks/reload-entities"+query, "POST", true, nil, "")
+	_, err := client.Request(withQuery("/tasks/reload-entities", query), "POST", true, nil, "")
 
 	return err
 }
@@ -137,9 +144,10 @@ func (client Client) Start(ids []string, types []string) error {
 // Stop is
 func (client Client) Stop(ids []string, types []string) error {
 
-	query := fmt.Sprintf("?ids=%s&types=%s&enabled=false", strings.Join(ids, ","), strings.Join(types, ","))
+	query := entitiesQuery(ids, types)
+	query.Set("enabled", "false")
 
-	_, err := client.Request("/tasks/reload-entities"+query, "POST", true, nil, "")
+	_, err := client.Request(withQuery("/tasks/reload-entities", query), "POST", true, nil, "")
 
 	return err
 }
@@ -196,9 +204,9 @@ func (client Client) ValuesJson() ([]byte, error) {
 // ReloadValue is
 func (client Client) ReloadValue(paths []string) error {
 
-	query := fmt.Sprintf("?paths=%s", strings.Join(paths, ","))
+	query := url.Values{"paths": {strings.Join(paths, ",")}}
 
-	_, err := client.Request("/tasks/reload-values"+query, "POST", true, nil, "")
+	_, err := client.Request(withQuery("/tasks/reload-values", query), "POST", true, nil, "")
 
 	return err
 }
@@ -241,9 +249,9 @@ func (client Client) LogStatus() (*LogStatus, error) {
 // LogLevel is
 func (client Client) LogLevel(level string) error {
 
-	query := fmt.Sprintf("?logger=ROOT&level=%s", level)
+	query := url.Values{"logger": {"ROOT"}, "level": {level}}
 
-	_, err := client.Request("/tasks/log-level"+query, "POST", true, nil, "")
+	_, err := client.Request(withQuery("/tasks/log-level", query), "POST", true, nil, "")
 
 	return err
 }
@@ -258,9 +266,9 @@ func (client Client) LogFilter(filters []string, disable bool) error {
 		op = "enable"
 	}
 
-	query := fmt.Sprintf("?%s=%s", op, strings.Join(filters, ","))
+	query := url.Values{op: {strings.Join(filters, ",")}}
 
-	_, err := client.Request("/tasks/log-filter"+query, "POST", true, nil, "")
+	_, err := client.Request(withQuery("/tasks/log-filter", query), "POST", true, nil, "")
 
 	return err
 }
@@ -268,25 +276,33 @@ func (client Client) LogFilter(filters []string, disable bool) error {
 // PurgeTileCache is
 func (client Client) PurgeTileCache(id string, collection string, tileMatrixSet string, bbox []string) error {
 
-	query := fmt.Sprintf("?api=%s", id)
+	query := url.Values{"api": {id}}
 
 	if collection != "" {
-		query += fmt.Sprintf("&collection=%s", collection)
+		query.Set("collection", collection)
 	}
 	if tileMatrixSet != "" {
-		query += fmt.Sprintf("&tileMatrixSet=%s", tileMatrixSet)
+		query.Set("tileMatrixSet", tileMatrixSet)
 	}
 	if bbox != nil {
-		query += fmt.Sprintf("&bbox=%s", strings.Join(bbox, ","))
+		query.Set("bbox", strings.Join(bbox, ","))
 	}
 
-	body, err := client.Request("/tasks/purge-tile-cache"+query, "POST", false, nil, "")
+	body, err := client.Request(withQuery("/tasks/purge-tile-cache", query), "POST", false, nil, "")
 
 	if len(body) > 0 {
 		return fmt.Errorf("Error: %s", body)
 	}
 
 	return err
+}
+
+func entitiesQuery(ids []string, types []string) url.Values {
+	return url.Values{"ids": {strings.Join(ids, ",")}, "types": {strings.Join(types, ",")}}
+}
+
+func withQuery(path string, query url.Values) string {
+	return path + "?" + query.Encode()
 }
 
 func (client Client) Request(path string, method string, ignoreBody bool, reqBody io.Reader, token string) (body []byte, err error) {

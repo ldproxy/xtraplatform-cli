@@ -2,7 +2,6 @@ package entity
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/interactive-instruments/xtraplatform-cli/xtractl/client"
 	"github.com/spf13/cobra"
@@ -22,9 +21,7 @@ func startCmd(api client.Client, name string, debug *bool) *cobra.Command {
 				return fmt.Errorf("no ids given, at least one entity id is required\n")
 			}
 
-			for _, id := range strings.Split(args[0], ",") {
-				startIds = append(startIds, strings.TrimSpace(id))
-			}
+			startIds = parseIds(args)
 
 			return nil
 		},
@@ -40,12 +37,8 @@ func startCmd(api client.Client, name string, debug *bool) *cobra.Command {
 
 			return nil
 		},
-		Run: func(cmd *cobra.Command, args []string) {
-			err := api.Start(startIds, Types)
-
-			if err != nil {
-				fmt.Println(err)
-			}
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return api.Start(startIds, Types)
 		},
 	}
 

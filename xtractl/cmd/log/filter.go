@@ -25,12 +25,8 @@ func filterCmd(api client.Client, name string, debug *bool) *cobra.Command {
 
 			return nil
 		},
-		Run: func(cmd *cobra.Command, args []string) {
-			err := api.LogFilter(filters, *disable)
-
-			if err != nil {
-				fmt.Println(err)
-			}
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return api.LogFilter(filters, *disable)
 		},
 	}
 

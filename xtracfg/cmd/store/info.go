@@ -12,10 +12,12 @@ func InfoCmd(store xtracfg.Store, name string, verbose *bool, debug *bool) *cobr
 		Use:   "info",
 		Short: "Print info about the store source",
 		Args:  cobra.NoArgs,
-		Run: func(cmd *cobra.Command, args []string) {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			results, err := store.Handle(map[string]interface{}{}, "info")
 
 			util.PrintResults(results, err)
+
+			return failure(results, err)
 		},
 	}
 

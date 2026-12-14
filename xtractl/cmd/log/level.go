@@ -24,12 +24,8 @@ func levelCmd(api client.Client, name string, debug *bool) *cobra.Command {
 
 			return nil
 		},
-		Run: func(cmd *cobra.Command, args []string) {
-			err := api.LogLevel(level)
-
-			if err != nil {
-				fmt.Println(err)
-			}
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return api.LogLevel(level)
 		},
 	}
 

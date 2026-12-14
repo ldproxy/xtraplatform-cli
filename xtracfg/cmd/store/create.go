@@ -32,9 +32,11 @@ func CreateCmd(store xtracfg.Store, name string, verbose *bool, debug *bool) *co
 		Use:   "create",
 		Short: "Create values for an API",
 		Args:  cobra.NoArgs,
-		Run: func(cmd *cobra.Command, args []string) {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			results, err := store.Handle(map[string]interface{}{}, "create")
 			util.PrintResults(results, err)
+
+			return failure(results, err)
 		},
 	}
 
@@ -51,66 +53,59 @@ func CreateCmd(store xtracfg.Store, name string, verbose *bool, debug *bool) *co
 			}
 			return nil
 		},
-		Run: func(cmd *cobra.Command, args []string) {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			if *debug {
 				fmt.Fprint(os.Stdout, "Creating value for the api: ", store.Label(), "\n")
 			}
 
 			if !isValidValueType(*valueType) {
-				fmt.Fprintln(os.Stderr, "Invalid valueType:", *valueType)
-				os.Exit(1)
+				return fmt.Errorf("Invalid valueType: %s", *valueType)
 			}
 
-			// Call analyze
 			resultAnalyze, err := store.Handle(map[string]interface{}{"type": *valueType, "apiId": *api, "name": *fileName}, "autoValue", "analyze")
 			if err != nil {
 				util.PrintResults(resultAnalyze, err)
-				os.Exit(1)
-			} else {
-
-				if len(resultAnalyze) > 0 {
-					firstResult := resultAnalyze[0]
-					detailsMap := firstResult.Details
-
-					if len(detailsMap) == 0 {
-						fmt.Fprintln(os.Stderr, "Details map is empty")
-						os.Exit(1)
-					}
-
-					collectionColorsInterface, ok := detailsMap["Collection Colors"]
-					if !ok {
-						fmt.Fprintln(os.Stderr, "Collection Colors key not found in Details map")
-						os.Exit(1)
-					}
-					collectionColorsMap, ok := collectionColorsInterface.(map[string]interface{})
-					if !ok {
-						fmt.Fprintln(os.Stderr, "Collection Colors is not of type map[string]interface{}")
-						os.Exit(1)
-					}
-
-					collectionColorsJSON, _ := json.Marshal(collectionColorsMap)
-					collectionColorsStr := string(collectionColorsJSON)
-
-					collectionColors = &collectionColorsStr
-				} else {
-					fmt.Fprintln(os.Stderr, "resultAnalyze is empty")
-					os.Exit(1)
-				}
-
-				results, err := store.Handle(map[string]interface{}{
-					"type":             *valueType,
-					"apiId":            *api,
-					"name":             *fileName,
-					"collectionColors": *collectionColors,
-				}, "autoValue", "generate")
-
-				if err != nil {
-					fmt.Fprintln(os.Stderr, "Generate failed:", err)
-					os.Exit(1)
-				}
-
-				util.PrintResults(results, err)
+				return ErrReported
 			}
+
+			if len(resultAnalyze) == 0 {
+				return errors.New("resultAnalyze is empty")
+			}
+
+			detailsMap := resultAnalyze[0].Details
+
+			if len(detailsMap) == 0 {
+				return errors.New("Details map is empty")
+			}
+
+			collectionColorsInterface, ok := detailsMap["Collection Colors"]
+			if !ok {
+				return errors.New("Collection Colors key not found in Details map")
+			}
+			collectionColorsMap, ok := collectionColorsInterface.(map[string]interface{})
+			if !ok {
+				return errors.New("Collection Colors is not of type map[string]interface{}")
+			}
+
+			collectionColorsJSON, _ := json.Marshal(collectionColorsMap)
+			collectionColorsStr := string(collectionColorsJSON)
+
+			collectionColors = &collectionColorsStr
+
+			results, err := store.Handle(map[string]interface{}{
+				"type":             *valueType,
+				"apiId":            *api,
+				"name":             *fileName,
+				"collectionColors": *collectionColors,
+			}, "autoValue", "generate")
+
+			if err != nil {
+				return fmt.Errorf("Generate failed: %w", err)
+			}
+
+			util.PrintResults(results, err)
+
+			return failure(results, err)
 		},
 	}
 

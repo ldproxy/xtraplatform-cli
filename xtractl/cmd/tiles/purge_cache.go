@@ -41,12 +41,8 @@ func purgeCacheCmd(api client.Client, name string, debug *bool) *cobra.Command {
 
 			return nil
 		},
-		Run: func(cmd *cobra.Command, args []string) {
-			err := api.PurgeTileCache(id, *collection, *tileMatrixSet, *bbox)
-
-			if err != nil {
-				fmt.Println(err)
-			}
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return api.PurgeTileCache(id, *collection, *tileMatrixSet, *bbox)
 		},
 	}
 

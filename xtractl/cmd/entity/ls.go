@@ -26,17 +26,17 @@ func lsCmd(api client.Client, name string, debug *bool) *cobra.Command {
 		Use:     "ls",
 		Short:   "List entities",
 		Example: name + " entity ls\n" + name + " entity ls -t services",
-		Run: func(cmd *cobra.Command, args []string) {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			//TODO: filter json by type
 			if *json {
 				body, err := api.EntitiesJson()
 
 				if err != nil {
-					fmt.Println(err)
+					return err
 				}
 
 				fmt.Println(string(body))
-				return
+				return nil
 			}
 
 			if Entities != nil {
@@ -46,6 +46,8 @@ func lsCmd(api client.Client, name string, debug *bool) *cobra.Command {
 					printColored(Entities, Types)
 				}
 			}
+
+			return nil
 		},
 	}
 

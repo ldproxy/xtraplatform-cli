@@ -10,6 +10,7 @@ import (
 	"github.com/interactive-instruments/xtraplatform-cli/libxtracfg/go/xtracfg"
 	"github.com/interactive-instruments/xtraplatform-cli/xtracfg/util"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 var ignoreRedundant *bool
@@ -22,7 +23,7 @@ func CheckCmd(store xtracfg.Store, name string, verbose *bool, debug *bool) *cob
 		Long: `Check the store source
 Executes all subcommands in order, see the subcommand help for details.`,
 		Args: cobra.NoArgs,
-		Run: func(cmd *cobra.Command, args []string) {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			if *debug {
 				fmt.Fprint(os.Stdout, "Checking store source: ", store.Label(), "\n")
 			}
@@ -30,7 +31,9 @@ Executes all subcommands in order, see the subcommand help for details.`,
 
 			util.PrintResults(results, err)
 
-			printFix(results, err, name)
+			printFix(cmd, args, results, err)
+
+			return failure(results, err)
 		},
 	}
 
@@ -44,7 +47,7 @@ Executes all subcommands in order, see the subcommand help for details.`,
 		Short: "Check cfg.yml in the store source",
 		Long:  `Checks cfg.yml for deprecated settings.`,
 		Args:  cobra.NoArgs,
-		Run: func(cmd *cobra.Command, args []string) {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			if *debug {
 				fmt.Fprint(os.Stdout, "Checking cfg.yml in the store source: ", store.Label(), "\n")
 			}
@@ -53,7 +56,9 @@ Executes all subcommands in order, see the subcommand help for details.`,
 
 			util.PrintResults(results, err)
 
-			printFix(results, err, name)
+			printFix(cmd, args, results, err)
+
+			return failure(results, err)
 		},
 	}
 
@@ -74,7 +79,7 @@ To check only a single entity, pass the path to the file relative to the source 
 			}
 			return fmt.Errorf("invalid entity path specified: %s", args[0])
 		},
-		Run: func(cmd *cobra.Command, args []string) {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			if *debug {
 				fmt.Fprint(os.Stdout, "Checking store source: ", store.Label(), "\n")
 			}
@@ -87,7 +92,9 @@ To check only a single entity, pass the path to the file relative to the source 
 
 			util.PrintResults(results, err)
 
-			printFix(results, err, name)
+			printFix(cmd, args, results, err)
+
+			return failure(results, err)
 		},
 	}
 
@@ -96,7 +103,7 @@ To check only a single entity, pass the path to the file relative to the source 
 		Short: "Check layout of the store source",
 		Long:  `Checks for a deprecated directory layout.`,
 		Args:  cobra.NoArgs,
-		Run: func(cmd *cobra.Command, args []string) {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			if *debug {
 				fmt.Fprint(os.Stdout, "Checking layout of store source: ", store.Label(), "\n")
 			}
@@ -105,7 +112,9 @@ To check only a single entity, pass the path to the file relative to the source 
 
 			util.PrintResults(results, err)
 
-			printFix(results, err, name)
+			printFix(cmd, args, results, err)
+
+			return failure(results, err)
 		},
 	}
 
@@ -116,10 +125,22 @@ To check only a single entity, pass the path to the file relative to the source 
 	return check
 }
 
-func printFix(results []xtracfg.Result, err error, name string) {
+func printFix(cmd *cobra.Command, args []string, results []xtracfg.Result, err error) {
 	if err == nil && xtracfg.HasStatus(results, xtracfg.Warning) {
-		fmt.Fprint(os.Stdout, "\n", "Run '", name, " ", strings.Replace(strings.Join(os.Args[1:], " "), "check", "upgrade", 1), "' to fix all detected issues.", "\n")
+		fmt.Fprint(os.Stdout, "\n", "Run '", upgradeCommandLine(cmd, args), "' to fix all detected issues.", "\n")
 	} else {
 		fmt.Fprint(os.Stdout, "\n")
 	}
+}
+
+func upgradeCommandLine(checkCmd *cobra.Command, args []string) string {
+	words := strings.Fields(checkCmd.CommandPath())
+	words[1] = "upgrade"
+	words = append(words, args...)
+
+	checkCmd.Flags().Visit(func(flag *pflag.Flag) {
+		words = append(words, "--"+flag.Name+"="+flag.Value.String())
+	})
+
+	return strings.Join(words, " ")
 }

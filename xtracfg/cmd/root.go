@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
@@ -42,12 +43,16 @@ var RootCmd = &cobra.Command{
 		return storeSrc.Connect()
 	},
 	DisableAutoGenTag: true,
+	SilenceErrors:     true,
+	SilenceUsage:      true,
 }
 
 // Execute a call
 func Execute() {
 	if err := RootCmd.Execute(); err != nil {
-		fmt.Println(err)
+		if !errors.Is(err, store.ErrReported) {
+			fmt.Fprintln(os.Stderr, err)
+		}
 		os.Exit(1)
 	}
 }

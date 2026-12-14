@@ -22,9 +22,12 @@ func reloadCmd(api client.Client, name string, debug *bool) *cobra.Command {
 				return fmt.Errorf("no paths given, at least one value path or \"*\" is required\n")
 			}
 
-			for _, id := range strings.Split(args[0], ",") {
-				if strings.TrimSpace(id) != "*" {
-					ids = append(ids, strings.TrimSpace(id))
+			ids = nil
+			for _, arg := range args {
+				for _, id := range strings.Split(arg, ",") {
+					if strings.TrimSpace(id) != "*" {
+						ids = append(ids, strings.TrimSpace(id))
+					}
 				}
 			}
 
@@ -39,12 +42,8 @@ func reloadCmd(api client.Client, name string, debug *bool) *cobra.Command {
 
 			return nil
 		},
-		Run: func(cmd *cobra.Command, args []string) {
-			err := api.ReloadValue(ids)
-
-			if err != nil {
-				fmt.Println(err)
-			}
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return api.ReloadValue(ids)
 		},
 	}
 

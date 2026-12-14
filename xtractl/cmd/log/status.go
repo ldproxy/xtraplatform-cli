@@ -25,22 +25,22 @@ func statusCmd(api client.Client, name string, debug *bool) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "status",
 		Short: "Show log status",
-		Run: func(cmd *cobra.Command, args []string) {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			if *json {
 				body, err := api.LogStatusJson()
 
 				if err != nil {
-					fmt.Println(err)
+					return err
 				}
 
 				fmt.Println(string(body))
-				return
+				return nil
 			}
 
 			logs, err := api.LogStatus()
 
 			if err != nil {
-				fmt.Println(err)
+				return err
 			}
 
 			if logs != nil {
@@ -50,6 +50,8 @@ func statusCmd(api client.Client, name string, debug *bool) *cobra.Command {
 					printColored(logs)
 				}
 			}
+
+			return nil
 		},
 	}
 

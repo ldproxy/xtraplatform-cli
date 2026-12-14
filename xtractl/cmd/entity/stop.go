@@ -2,7 +2,6 @@ package entity
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/interactive-instruments/xtraplatform-cli/xtractl/client"
 	"github.com/spf13/cobra"
@@ -22,9 +21,7 @@ func stopCmd(api client.Client, name string, debug *bool) *cobra.Command {
 				return fmt.Errorf("no ids given, at least one entity id is required\n")
 			}
 
-			for _, id := range strings.Split(args[0], ",") {
-				stopIds = append(stopIds, strings.TrimSpace(id))
-			}
+			stopIds = parseIds(args)
 
 			return nil
 		},
@@ -32,7 +29,7 @@ func stopCmd(api client.Client, name string, debug *bool) *cobra.Command {
 			if len(Types) == 0 {
 				return fmt.Errorf("no types given, at least one entity type is required\n")
 			}
-			for _, id := range startIds {
+			for _, id := range stopIds {
 				if !isValidId(id, Entities) {
 					return fmt.Errorf("unknown entity id: %s\n", id)
 				}
@@ -40,12 +37,8 @@ func stopCmd(api client.Client, name string, debug *bool) *cobra.Command {
 
 			return nil
 		},
-		Run: func(cmd *cobra.Command, args []string) {
-			err := api.Stop(stopIds, Types)
-
-			if err != nil {
-				fmt.Println(err)
-			}
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return api.Stop(stopIds, Types)
 		},
 	}
 

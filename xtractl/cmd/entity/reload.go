@@ -23,9 +23,7 @@ func reloadCmd(api client.Client, name string, debug *bool) *cobra.Command {
 				return fmt.Errorf("no ids given, at least one entity id or \"*\" is required\n")
 			}
 
-			for _, id := range strings.Split(args[0], ",") {
-				ids = append(ids, strings.TrimSpace(id))
-			}
+			ids = parseIds(args)
 
 			return nil
 		},
@@ -38,18 +36,26 @@ func reloadCmd(api client.Client, name string, debug *bool) *cobra.Command {
 
 			return nil
 		},
-		Run: func(cmd *cobra.Command, args []string) {
-			err := api.Reload(ids, Types, *force)
-
-			if err != nil {
-				fmt.Println(err)
-			}
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return api.Reload(ids, Types, *force)
 		},
 	}
 
 	force = cmd.PersistentFlags().BoolP("force", "f", false, "force reload even if no changes are detected")
 
 	return cmd
+}
+
+func parseIds(args []string) []string {
+	var ids []string
+
+	for _, arg := range args {
+		for _, id := range strings.Split(arg, ",") {
+			ids = append(ids, strings.TrimSpace(id))
+		}
+	}
+
+	return ids
 }
 
 func isValidId(id string, entities []client.Entity) bool {

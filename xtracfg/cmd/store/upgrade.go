@@ -25,7 +25,7 @@ func UpgradeCmd(store xtracfg.Store, name string, verbose *bool, debug *bool) *c
 Executes all subcommands in order, see the subcommand help for details.
 No changes are made without confirmation (unless --yes is set).`,
 		Args: cobra.NoArgs,
-		Run: func(cmd *cobra.Command, args []string) {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			if *debug {
 				fmt.Fprint(os.Stdout, "Upgrading store source: ", store.Label(), "\n")
 			}
@@ -33,48 +33,17 @@ No changes are made without confirmation (unless --yes is set).`,
 			//TODO: use check without subcommands, add section headers in java
 
 			fmt.Fprint(os.Stdout, "\n", "Upgrading cfg.yml", "\n")
-
-			results, err := store.Handle(map[string]interface{}{"ignoreRedundant": strconv.FormatBool(*keepRedundant)}, "pre_upgrade", "cfg")
-
-			if !*noConfirm {
-				util.PrintResults(results, err)
-			}
-
-			if xtracfg.HasStatus(results, xtracfg.Confirmation) {
-				results, err = store.Handle(map[string]interface{}{"backup": strconv.FormatBool(*backup), "ignoreRedundant": strconv.FormatBool(*keepRedundant), "noConfirm": strconv.FormatBool(*noConfirm)}, "upgrade", "cfg")
-
-				util.PrintResults(results, err)
-			}
+			cfgErr := runUpgrade(store, "cfg", nil)
 
 			fmt.Fprint(os.Stdout, "\n", "Upgrading entities", "\n")
-
-			results, err = store.Handle(map[string]interface{}{"force": strconv.FormatBool(*force), "ignoreRedundant": strconv.FormatBool(*keepRedundant)}, "pre_upgrade", "entities")
-
-			if !*noConfirm {
-				util.PrintResults(results, err)
-			}
-
-			if xtracfg.HasStatus(results, xtracfg.Confirmation) {
-				results, err = store.Handle(map[string]interface{}{"backup": strconv.FormatBool(*backup), "force": strconv.FormatBool(*force), "ignoreRedundant": strconv.FormatBool(*keepRedundant), "noConfirm": strconv.FormatBool(*noConfirm)}, "upgrade", "entities")
-
-				util.PrintResults(results, err)
-			}
+			entitiesErr := runUpgrade(store, "entities", map[string]interface{}{"force": strconv.FormatBool(*force)})
 
 			fmt.Fprint(os.Stdout, "\n", "Upgrading layout", "\n")
-
-			results, err = store.Handle(map[string]interface{}{"ignoreRedundant": strconv.FormatBool(*keepRedundant)}, "pre_upgrade", "layout")
-
-			if !*noConfirm {
-				util.PrintResults(results, err)
-			}
-
-			if xtracfg.HasStatus(results, xtracfg.Confirmation) {
-				results, err = store.Handle(map[string]interface{}{"backup": strconv.FormatBool(*backup), "ignoreRedundant": strconv.FormatBool(*keepRedundant), "noConfirm": strconv.FormatBool(*noConfirm)}, "upgrade", "layout")
-
-				util.PrintResults(results, err)
-			}
+			layoutErr := runUpgrade(store, "layout", nil)
 
 			fmt.Fprint(os.Stdout, "\n")
+
+			return errors.Join(cfgErr, entitiesErr, layoutErr)
 		},
 	}
 
@@ -92,24 +61,18 @@ No changes are made without confirmation (unless --yes is set).`,
 		Long: `Upgrades cfg.yml with deprecated settings.
 No changes are made without confirmation (unless --yes is set).`,
 		Args: cobra.NoArgs,
-		Run: func(cmd *cobra.Command, args []string) {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			if *debug {
 				fmt.Fprint(os.Stdout, "Upgrading cfg.yml in the store source: ", store.Label(), "\n")
 			}
 
-			results, err := store.Handle(map[string]interface{}{"ignoreRedundant": strconv.FormatBool(*keepRedundant)}, "pre_upgrade", "cfg")
-
-			if !*noConfirm {
-				util.PrintResults(results, err)
-			}
-
-			if xtracfg.HasStatus(results, xtracfg.Confirmation) {
-				results, err = store.Handle(map[string]interface{}{"backup": strconv.FormatBool(*backup), "ignoreRedundant": strconv.FormatBool(*keepRedundant), "noConfirm": strconv.FormatBool(*noConfirm)}, "upgrade", "cfg")
-
-				util.PrintResults(results, err)
+			if err := runUpgrade(store, "cfg", nil); err != nil {
+				return err
 			}
 
 			fmt.Fprint(os.Stdout, "\n")
+
+			return nil
 		},
 	}
 
@@ -131,7 +94,7 @@ No changes are made without confirmation (unless --yes is set).`,
 			}
 			return fmt.Errorf("invalid entity path specified: %s", args[0])
 		},
-		Run: func(cmd *cobra.Command, args []string) {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			if *debug {
 				fmt.Fprint(os.Stdout, "Upgrading entities for store source: ", store.Label(), "\n")
 			}
@@ -140,19 +103,13 @@ No changes are made without confirmation (unless --yes is set).`,
 				path = args[0]
 			}
 
-			results, err := store.Handle(map[string]interface{}{"force": strconv.FormatBool(*force), "ignoreRedundant": strconv.FormatBool(*keepRedundant), "path": path}, "pre_upgrade", "entities")
-
-			if !*noConfirm {
-				util.PrintResults(results, err)
-			}
-
-			if xtracfg.HasStatus(results, xtracfg.Confirmation) {
-				results, err = store.Handle(map[string]interface{}{"backup": strconv.FormatBool(*backup), "force": strconv.FormatBool(*force), "ignoreRedundant": strconv.FormatBool(*keepRedundant), "noConfirm": strconv.FormatBool(*noConfirm), "path": path}, "upgrade", "entities")
-
-				util.PrintResults(results, err)
+			if err := runUpgrade(store, "entities", map[string]interface{}{"force": strconv.FormatBool(*force), "path": path}); err != nil {
+				return err
 			}
 
 			fmt.Fprint(os.Stdout, "\n")
+
+			return nil
 		},
 	}
 
@@ -162,24 +119,18 @@ No changes are made without confirmation (unless --yes is set).`,
 		Long: `Upgrades a deprecated directory layout.
 No changes are made without confirmation (unless --yes is set).`,
 		Args: cobra.NoArgs,
-		Run: func(cmd *cobra.Command, args []string) {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			if *debug {
 				fmt.Fprint(os.Stdout, "Upgrading layout of the store source: ", store.Label(), "\n")
 			}
 
-			results, err := store.Handle(map[string]interface{}{"ignoreRedundant": strconv.FormatBool(*keepRedundant)}, "pre_upgrade", "layout")
-
-			if !*noConfirm {
-				util.PrintResults(results, err)
-			}
-
-			if xtracfg.HasStatus(results, xtracfg.Confirmation) {
-				results, err = store.Handle(map[string]interface{}{"backup": strconv.FormatBool(*backup), "ignoreRedundant": strconv.FormatBool(*keepRedundant), "noConfirm": strconv.FormatBool(*noConfirm)}, "upgrade", "layout")
-
-				util.PrintResults(results, err)
+			if err := runUpgrade(store, "layout", nil); err != nil {
+				return err
 			}
 
 			fmt.Fprint(os.Stdout, "\n")
+
+			return nil
 		},
 	}
 
@@ -188,4 +139,49 @@ No changes are made without confirmation (unless --yes is set).`,
 	upgrade.AddCommand(upgradeLayout)
 
 	return upgrade
+}
+
+func runUpgrade(store xtracfg.Store, subcommand string, extraParams map[string]interface{}) error {
+	params := map[string]interface{}{"ignoreRedundant": strconv.FormatBool(*keepRedundant)}
+	for key, value := range extraParams {
+		params[key] = value
+	}
+
+	results, err := store.Handle(params, "pre_upgrade", subcommand)
+
+	if err != nil {
+		util.PrintResults(nil, err)
+		return ErrReported
+	}
+
+	if *noConfirm {
+		util.PrintResults(onlyErrors(results), nil)
+	} else {
+		util.PrintResults(results, nil)
+	}
+
+	if !xtracfg.HasStatus(results, xtracfg.Confirmation) {
+		return nil
+	}
+
+	params["backup"] = strconv.FormatBool(*backup)
+	params["noConfirm"] = strconv.FormatBool(*noConfirm)
+
+	results, err = store.Handle(params, "upgrade", subcommand)
+
+	util.PrintResults(results, err)
+
+	return failure(results, err)
+}
+
+func onlyErrors(results []xtracfg.Result) []xtracfg.Result {
+	var errorResults []xtracfg.Result
+
+	for _, result := range results {
+		if result.Status == xtracfg.Error {
+			errorResults = append(errorResults, result)
+		}
+	}
+
+	return errorResults
 }

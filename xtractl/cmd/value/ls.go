@@ -26,17 +26,17 @@ func lsCmd(api client.Client, name string, debug *bool) *cobra.Command {
 		Use:     "ls",
 		Short:   "List values",
 		Example: name + " value ls\n" + name + " value ls -t codelists",
-		Run: func(cmd *cobra.Command, args []string) {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			//TODO: filter json by type
 			if *json {
 				body, err := api.ValuesJson()
 
 				if err != nil {
-					fmt.Println(err)
+					return err
 				}
 
 				fmt.Println(string(body))
-				return
+				return nil
 			}
 
 			if Values != nil {
@@ -46,6 +46,8 @@ func lsCmd(api client.Client, name string, debug *bool) *cobra.Command {
 					printColored(Values, Types)
 				}
 			}
+
+			return nil
 		},
 	}
 
