@@ -1,4 +1,4 @@
-import { ClassGenerator, Definition, Generator } from "./ts2x/index.ts";
+import { ClassGenerator, Definition, Generator } from "ts2x/src/index.ts";
 
 //TODO: generalize as java commandHandler option
 

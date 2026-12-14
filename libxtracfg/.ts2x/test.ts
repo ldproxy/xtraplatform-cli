@@ -1,5 +1,5 @@
 import { Ts2x } from "./src/index.ts";
-import { validateCommand } from "./src/gen/validate.ts";
+import { validateCommand } from "../js/xtracfg/src/gen/validate.ts";
 
 const options = { source: "libxtracfg", foo: "bar" };
 
