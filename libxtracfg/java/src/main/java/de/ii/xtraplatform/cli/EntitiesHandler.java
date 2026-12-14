@@ -16,8 +16,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +23,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.yaml.snakeyaml.error.YAMLException;
 import shadow.com.fasterxml.jackson.annotation.JsonInclude;
 import shadow.com.fasterxml.jackson.core.type.TypeReference;
 
@@ -44,18 +43,6 @@ public class EntitiesHandler {
 
   private static final TypeReference<LinkedHashMap<String, Object>> AS_MAP =
       new TypeReference<LinkedHashMap<String, Object>>() {};
-
-  private static class CommentInfo {
-    final String comment;
-    final int lineNumber;
-    final boolean isStandalone;
-
-    public CommentInfo(String comment, int lineNumber, boolean isStandalone) {
-      this.comment = comment;
-      this.lineNumber = lineNumber;
-      this.isStandalone = isStandalone;
-    }
-  }
 
   public static Result check(
       LdproxyCfg ldproxyCfg,
@@ -289,58 +276,21 @@ public class EntitiesHandler {
         if (!error) {
           try {
             Map<String, Object> upgraded = upgrade.getUpgrade().get();
-            List<CommentInfo> comments = new ArrayList<>();
 
             if (upgraded.containsKey("lastModified")) {
               upgraded.put("lastModified", Instant.now().toEpochMilli());
             }
 
-            try (Stream<String> lines = Files.lines(upgradePath)) {
-              int[] lineNumber = {0}; // array is used to allow modification in lambda expression
-              lines.forEach(
-                  line -> {
-                    int commentIndex = line.indexOf("#");
-                    if (commentIndex != -1) {
-                      boolean isStandalone = line.trim().indexOf("#") == 0;
-                      String comment = isStandalone ? line : line.substring(commentIndex);
-                      comments.add(new CommentInfo(comment, lineNumber[0], isStandalone));
-                    }
-                    lineNumber[0]++;
-                  });
-            }
-
-            // 2. Convert the updated object to a string
-            String upgradedStr =
+            String upgradedYaml =
                 ldproxyCfg
                     .getObjectMapper()
                     .copy()
                     .setDefaultPropertyInclusion(JsonInclude.Include.NON_NULL)
                     .writeValueAsString(upgraded);
+            String originalYaml = Files.readString(upgradePath);
 
-            // 3. Split the converted string into a list of lines
-            List<String> upgradedLines = new ArrayList<>(Arrays.asList(upgradedStr.split("\n")));
-
-            // 4. Insert the stored comments at the appropriate places into the list of lines
-            comments.forEach(
-                (commentInfo) -> {
-                  if (commentInfo.lineNumber < upgradedLines.size()) {
-                    if (commentInfo.isStandalone) {
-                      // If the comment is standalone, add it in a new line
-                      upgradedLines.add(commentInfo.lineNumber, commentInfo.comment);
-                    } else {
-                      // If the comment is not standalone, add it at the end of the line
-                      upgradedLines.set(
-                          commentInfo.lineNumber,
-                          upgradedLines.get(commentInfo.lineNumber) + " " + commentInfo.comment);
-                    }
-                  } else {
-                    upgradedLines.add(commentInfo.comment);
-                  }
-                });
-
-            // 5. Write the list of lines back to the file
-            Files.write(upgradePath, upgradedLines);
-          } catch (IOException e) {
+            Files.writeString(upgradePath, YamlMerge.apply(originalYaml, upgradedYaml, force));
+          } catch (IOException | YAMLException e) {
             error = true;
             result.error(String.format("Could not upgrade %s: %s", upgradePath, e.getMessage()));
           }

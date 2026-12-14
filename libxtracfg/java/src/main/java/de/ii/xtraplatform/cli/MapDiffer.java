@@ -16,47 +16,30 @@ public class MapDiffer {
 
   public static Map<String, String> diff(
       Map<String, Object> source, Map<String, Object> other, boolean ignoreSourceMissing) {
+    return diff(source, other, "", ignoreSourceMissing);
+  }
+
+  private static Map<String, String> diff(
+      Map<String, Object> source,
+      Map<String, Object> other,
+      String parentKey,
+      boolean ignoreSourceMissing) {
     Map<String, String> result = new LinkedHashMap<>();
 
     source.forEach(
         (key, value) -> {
+          String path = parentKey.isEmpty() ? key : parentKey + "." + key;
           if (!other.containsKey(key)) {
-            result.put(key, "other missing");
-          } else if (Objects.equals(value, other.get(key))) {
-            return;
-          } else if (value instanceof Map && other.get(key) instanceof Map) {
-            result.putAll(
-                diff(
-                    (Map<String, Object>) value,
-                    (Map<String, Object>) other.get(key),
-                    ignoreSourceMissing));
-          } else if (value instanceof List && other.get(key) instanceof List) {
-            result.putAll(
-                diff(
-                    (List<Object>) value, (List<Object>) other.get(key), key, ignoreSourceMissing));
-          } else if (value instanceof List && other.get(key) instanceof Map) {
-            result.putAll(
-                diff(
-                    (List<Object>) value,
-                    (Map<String, Object>) other.get(key),
-                    false,
-                    ignoreSourceMissing));
-          } else if (value instanceof Map && other.get(key) instanceof List) {
-            result.putAll(
-                diff(
-                    (List<Object>) other.get(key),
-                    (Map<String, Object>) value,
-                    true,
-                    ignoreSourceMissing));
+            result.put(path, "other missing");
           } else {
-            result.put(key, String.format("'%s' != '%s'", value, other.get(key)));
+            result.putAll(diffValues(value, other.get(key), path, ignoreSourceMissing));
           }
         });
 
     other.forEach(
         (key, value) -> {
           if (!ignoreSourceMissing && !source.containsKey(key)) {
-            result.put(key, "source missing");
+            result.put(parentKey.isEmpty() ? key : parentKey + "." + key, "source missing");
           }
         });
 
@@ -65,68 +48,50 @@ public class MapDiffer {
 
   private static Map<String, String> diff(
       List<Object> source, List<Object> other, String parentKey, boolean ignoreSourceMissing) {
-
     Map<String, String> result = new LinkedHashMap<>();
 
     for (int i = 0; i < source.size(); i++) {
-      String key = String.format("%s[%d]", parentKey, i);
-      Object value = source.get(i);
+      String path = String.format("%s[%d]", parentKey, i);
 
       if (other.size() < i + 1) {
-        result.put(key, "other missing");
-      } else if (Objects.equals(value, other.get(i))) {
-        continue;
-      } else if (value instanceof Map && other.get(i) instanceof Map) {
-        result.putAll(
-            diff(
-                (Map<String, Object>) value,
-                (Map<String, Object>) other.get(i),
-                ignoreSourceMissing));
-      } else if (value instanceof List && other.get(i) instanceof List) {
-        result.putAll(
-            diff((List<Object>) value, (List<Object>) other.get(i), key, ignoreSourceMissing));
-      } else if (value instanceof List && other.get(i) instanceof Map) {
-        result.putAll(
-            diff(
-                (List<Object>) value,
-                (Map<String, Object>) other.get(i),
-                false,
-                ignoreSourceMissing));
-      } else if (value instanceof Map && other.get(i) instanceof List) {
-        result.putAll(
-            diff(
-                (List<Object>) other.get(i),
-                (Map<String, Object>) value,
-                true,
-                ignoreSourceMissing));
+        result.put(path, "other missing");
       } else {
-        result.put(key, String.format("'%s' != '%s'", value, other.get(i)));
+        result.putAll(diffValues(source.get(i), other.get(i), path, ignoreSourceMissing));
       }
     }
 
     for (int i = source.size(); i < other.size(); i++) {
-      String key = String.format("%s[%d]", parentKey, i);
       if (!ignoreSourceMissing) {
-        result.put(key, "source missing");
+        result.put(String.format("%s[%d]", parentKey, i), "source missing");
       }
     }
 
     return result;
   }
 
-  private static Map<String, String> diff(
-      List<Object> source,
-      Map<String, Object> other,
-      boolean reverse,
-      boolean ignoreSourceMissing) {
-    Map<String, String> result = new LinkedHashMap<>();
-
-    if (source.size() == 1 && source.get(0) instanceof Map) {
-      return reverse
-          ? diff(other, (Map<String, Object>) source.get(0), ignoreSourceMissing)
-          : diff((Map<String, Object>) source.get(0), other, ignoreSourceMissing);
+  private static Map<String, String> diffValues(
+      Object source, Object other, String path, boolean ignoreSourceMissing) {
+    if (Objects.equals(source, other)) {
+      return Map.of();
     }
+    if (source instanceof Map && other instanceof Map) {
+      return diff(
+          (Map<String, Object>) source, (Map<String, Object>) other, path, ignoreSourceMissing);
+    }
+    if (source instanceof List && other instanceof List) {
+      return diff((List<Object>) source, (List<Object>) other, path, ignoreSourceMissing);
+    }
+    // a single map may stand in for a list with one entry, like the yaml parser allows
+    if (isSingleMap(source) && other instanceof Map) {
+      return diffValues(((List<?>) source).get(0), other, path, ignoreSourceMissing);
+    }
+    if (source instanceof Map && isSingleMap(other)) {
+      return diffValues(source, ((List<?>) other).get(0), path, ignoreSourceMissing);
+    }
+    return Map.of(path, String.format("'%s' != '%s'", source, other));
+  }
 
-    return result;
+  private static boolean isSingleMap(Object value) {
+    return value instanceof List<?> list && list.size() == 1 && list.get(0) instanceof Map;
   }
 }
