@@ -63,7 +63,11 @@ public abstract class Common<T> {
   protected final <T extends Enum<T>> Optional<T> subcommand(
       Optional<String> subcommand, Function<String, T> valueOf) {
     if (subcommand.isPresent()) {
-      return Optional.ofNullable(valueOf.apply(subcommand.get()));
+      try {
+        return Optional.of(valueOf.apply(subcommand.get()));
+      } catch (IllegalArgumentException e) {
+        throw new IllegalArgumentException("Unknown subcommand: " + subcommand.get());
+      }
     }
 
     return Optional.empty();

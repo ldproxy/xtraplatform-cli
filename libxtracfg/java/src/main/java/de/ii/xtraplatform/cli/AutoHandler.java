@@ -20,7 +20,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -140,108 +140,21 @@ public class AutoHandler {
             boolean createService = typeObject.getOrDefault("service", true);
             boolean createTileProvider = typeObject.getOrDefault("tileProvider", true);
 
-            if ("fromScratch".equalsIgnoreCase(createOption)) {
-                return generateBasicEntity(parameters, ldproxyCfg, typeObject);
+            if ("copy".equalsIgnoreCase(createOption)) {
+                return copy(parameters, ldproxyCfg, selectedConfig, newId);
             }
 
-            if ("copy".equalsIgnoreCase(createOption)) {
-                // Get related configurations (selectedSubConfigsSelector)
-                String selectedSubConfigsSelector = parameters.get("selectedSubConfigsSelector");
-                List<String> cleanedPaths = new ArrayList<>();
+            Optional<Result> refused =
+                    refuseOverwrite(
+                            ldproxyCfg,
+                            plannedEntityFiles(
+                                    ldproxyCfg, newId, createProvider, createService, createTileProvider));
+            if (refused.isPresent()) {
+                return refused.get();
+            }
 
-                if (selectedSubConfigsSelector != null && !selectedSubConfigsSelector.isBlank()) {
-                    cleanedPaths =
-                            Arrays.stream(selectedSubConfigsSelector.replaceAll("[\\[\\]]", "").split(","))
-                                    .map(e -> e.replaceAll("\\s*\\(.*\\)", "").trim())
-                                    .filter(e -> !e.isEmpty())
-                                    .toList();
-                }
-
-                if (selectedConfig == null || selectedConfig.isBlank()) {
-                    return Result.failure("No selectedConfig provided in parameters");
-                }
-                if (newId == null || newId.isBlank()) {
-                    return Result.failure("No id provided in parameters");
-                }
-
-                if (selectedConfig != null && selectedConfig.contains("-tiles")) {
-                    newId = newId + "-tiles";
-                }
-
-                File sourceFile = new File(selectedConfig);
-                if (!sourceFile.exists()) {
-                    return Result.failure("Selected config file does not exist: " + selectedConfig);
-                }
-
-                Map<String, Object> yamlContent =
-                        ldproxyCfg.getObjectMapper().readValue(sourceFile, Map.class);
-
-                if (yamlContent.containsKey("id")) {
-                    yamlContent.put("id", newId);
-                }
-
-                File targetFile = new File(new File(selectedConfig).getParent(), newId + ".yml");
-                ldproxyCfg.getObjectMapper().writeValue(targetFile, yamlContent);
-
-                List<String> filesToAdd = new ArrayList<>();
-                filesToAdd.add(ldproxyCfg.getDataDirectory().relativize(targetFile.toPath()).toString());
-
-                if (cleanedPaths.size() > 0) {
-                    for (String pathToCfg : cleanedPaths) {
-                        File subSourceFile = new File(pathToCfg);
-                        if (!subSourceFile.exists()) {
-                            return Result.failure("Selected sub-config file does not exist: " + pathToCfg);
-                        }
-
-                        // Check if the file ends with .json
-                        if (pathToCfg.endsWith(".json")) {
-                            // Determine the parent directory and create a new folder with the id
-                            File parentDir = subSourceFile.getParentFile().getParentFile(); // Go one directory up
-                            File targetDir = new File(parentDir, newId.replaceAll("\\.json|\\.yaml", ""));
-                            if (!targetDir.exists() && !targetDir.mkdirs()) {
-                                return Result.failure(
-                                        "Failed to create target directory: " + targetDir.getAbsolutePath());
-                            }
-
-                            // Copy the file to the new directory
-                            File targetFile2 = new File(targetDir, subSourceFile.getName());
-                            Files.copy(
-                                    subSourceFile.toPath(),
-                                    targetFile2.toPath(),
-                                    StandardCopyOption.REPLACE_EXISTING);
-
-                            filesToAdd.add(
-                                    ldproxyCfg.getDataDirectory().relativize(targetFile2.toPath()).toString());
-                        } else {
-                            Map<String, Object> subYamlContent =
-                                    ldproxyCfg.getObjectMapper().readValue(subSourceFile, Map.class);
-
-                            if (subYamlContent.containsKey("id")) {
-                                String subConfigId = newId;
-                                boolean isTileProvider =
-                                        ("TILE".equals(subYamlContent.get("providerType")));
-
-                                if (selectedConfig.endsWith("-tiles.yml") && !isTileProvider && subConfigId.endsWith("-tiles")) {
-                                    subConfigId = subConfigId.substring(0, subConfigId.length() - 6);
-                                } else if (isTileProvider && !subConfigId.endsWith("-tiles")) {
-                                    subConfigId = subConfigId + "-tiles";
-                                }
-
-                                subYamlContent.put("id", subConfigId);
-
-                                File subTargetFile = new File(subSourceFile.getParent(), subConfigId + ".yml");
-                                ldproxyCfg.getObjectMapper().writeValue(subTargetFile, subYamlContent);
-
-                                filesToAdd.add(
-                                        ldproxyCfg.getDataDirectory().relativize(subTargetFile.toPath()).toString());
-                            }
-                        }
-                    }
-                }
-
-                result.success("Config copied successfully");
-                result.details("new_files", filesToAdd);
-                return result;
+            if ("fromScratch".equalsIgnoreCase(createOption)) {
+                return generateBasicEntity(parameters, ldproxyCfg, typeObject);
             }
 
             if (types == null || types.isEmpty()) {
@@ -250,7 +163,9 @@ public class AutoHandler {
                 }
 
                 Map<String, Object> cfgJava =
-                        ldproxyCfg.getObjectMapper().readValue(new File(selectedConfig), Map.class);
+                        ldproxyCfg
+                                .getObjectMapper()
+                                .readValue(ldproxyCfg.getDataDirectory().resolve(selectedConfig).toFile(), Map.class);
 
                 types = determineTypes(cfgJava);
             }
@@ -377,6 +292,149 @@ public class AutoHandler {
             e.printStackTrace();
             return Result.failure("Unexpected error: " + e.getMessage());
         }
+    }
+
+    private record CopyTarget(Path target, Path source, Map<String, Object> yamlContent) {
+        boolean isPlainCopy() {
+            return yamlContent == null;
+        }
+    }
+
+    private static Result copy(
+            Map<String, String> parameters, LdproxyCfg ldproxyCfg, String selectedConfig, String newId)
+            throws IOException {
+        String selectedSubConfigsSelector = parameters.get("selectedSubConfigsSelector");
+        List<String> cleanedPaths = new ArrayList<>();
+
+        if (selectedSubConfigsSelector != null && !selectedSubConfigsSelector.isBlank()) {
+            cleanedPaths =
+                    Arrays.stream(selectedSubConfigsSelector.replaceAll("[\\[\\]]", "").split(","))
+                            .map(e -> e.replaceAll("\\s*\\(.*\\)", "").trim())
+                            .filter(e -> !e.isEmpty())
+                            .toList();
+        }
+
+        if (selectedConfig == null || selectedConfig.isBlank()) {
+            return Result.failure("No selectedConfig provided in parameters");
+        }
+        if (newId == null || newId.isBlank()) {
+            return Result.failure("No id provided in parameters");
+        }
+
+        if (selectedConfig.contains("-tiles")) {
+            newId = newId + "-tiles";
+        }
+
+        Path dataDirectory = ldproxyCfg.getDataDirectory();
+        Path sourceFile = dataDirectory.resolve(selectedConfig);
+        if (!Files.exists(sourceFile)) {
+            return Result.failure("Selected config file does not exist: " + selectedConfig);
+        }
+
+        Map<String, Object> yamlContent =
+                ldproxyCfg.getObjectMapper().readValue(sourceFile.toFile(), Map.class);
+
+        if (yamlContent.containsKey("id")) {
+            yamlContent.put("id", newId);
+        }
+
+        List<CopyTarget> copyTargets = new ArrayList<>();
+        copyTargets.add(new CopyTarget(sourceFile.resolveSibling(newId + ".yml"), sourceFile, yamlContent));
+
+        for (String pathToCfg : cleanedPaths) {
+            Path subSourceFile = dataDirectory.resolve(pathToCfg);
+            if (!Files.exists(subSourceFile)) {
+                return Result.failure("Selected sub-config file does not exist: " + pathToCfg);
+            }
+
+            if (pathToCfg.endsWith(".json")) {
+                Path targetDir =
+                        subSourceFile.getParent().resolveSibling(newId.replaceAll("\\.json|\\.yaml", ""));
+                copyTargets.add(
+                        new CopyTarget(targetDir.resolve(subSourceFile.getFileName()), subSourceFile, null));
+            } else {
+                Map<String, Object> subYamlContent =
+                        ldproxyCfg.getObjectMapper().readValue(subSourceFile.toFile(), Map.class);
+
+                if (subYamlContent.containsKey("id")) {
+                    String subConfigId = newId;
+                    boolean isTileProvider = ("TILE".equals(subYamlContent.get("providerType")));
+
+                    if (selectedConfig.endsWith("-tiles.yml") && !isTileProvider && subConfigId.endsWith("-tiles")) {
+                        subConfigId = subConfigId.substring(0, subConfigId.length() - 6);
+                    } else if (isTileProvider && !subConfigId.endsWith("-tiles")) {
+                        subConfigId = subConfigId + "-tiles";
+                    }
+
+                    subYamlContent.put("id", subConfigId);
+
+                    copyTargets.add(
+                            new CopyTarget(
+                                    subSourceFile.resolveSibling(subConfigId + ".yml"), subSourceFile, subYamlContent));
+                }
+            }
+        }
+
+        Optional<Result> refused =
+                refuseOverwrite(ldproxyCfg, copyTargets.stream().map(CopyTarget::target).toList());
+        if (refused.isPresent()) {
+            return refused.get();
+        }
+
+        List<String> filesToAdd = new ArrayList<>();
+
+        for (CopyTarget copyTarget : copyTargets) {
+            if (copyTarget.isPlainCopy()) {
+                Files.createDirectories(copyTarget.target().getParent());
+                Files.copy(copyTarget.source(), copyTarget.target());
+            } else {
+                ldproxyCfg.getObjectMapper().writeValue(copyTarget.target().toFile(), copyTarget.yamlContent());
+            }
+            filesToAdd.add(dataDirectory.relativize(copyTarget.target()).toString());
+        }
+
+        Result result = new Result();
+        result.success("Config copied successfully");
+        result.details("new_files", filesToAdd);
+        return result;
+    }
+
+    private static List<Path> plannedEntityFiles(
+            LdproxyCfg ldproxyCfg,
+            String id,
+            boolean createProvider,
+            boolean createService,
+            boolean createTileProvider) {
+        Path providers = ldproxyCfg.getEntitiesPath().resolve(EntityType.PROVIDERS.toString());
+        Path services = ldproxyCfg.getEntitiesPath().resolve(EntityType.SERVICES.toString());
+        List<Path> planned = new ArrayList<>();
+
+        if (createProvider) {
+            planned.add(providers.resolve(id + ".yml"));
+        }
+        if (createService) {
+            planned.add(services.resolve(id + ".yml"));
+        }
+        if (createTileProvider) {
+            planned.add(providers.resolve(id + "-tiles.yml"));
+        }
+
+        return planned;
+    }
+
+    private static Optional<Result> refuseOverwrite(LdproxyCfg ldproxyCfg, List<Path> targets) {
+        List<String> existing =
+                targets.stream()
+                        .filter(Files::exists)
+                        .map(target -> ldproxyCfg.getDataDirectory().relativize(target).toString())
+                        .toList();
+
+        if (existing.isEmpty()) {
+            return Optional.empty();
+        }
+
+        return Optional.of(
+                Result.failure("Refusing to overwrite existing files: " + String.join(", ", existing)));
     }
 
     private static AutoEntityFactory getAutoFactory(

@@ -2,8 +2,8 @@ package de.ii.xtraplatform.cli;
 
 import de.ii.ldproxy.cfg.Layout;
 import de.ii.xtraplatform.blobs.domain.StoreMigration;
-import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -140,16 +140,13 @@ public class LayoutHandler {
                   if (Files.isDirectory(fullPath)) {
                     if (recursive) {
                       try {
-                        Files.walk(fullPath)
-                            .sorted(Comparator.reverseOrder())
-                            .map(Path::toFile)
-                            .forEach(File::delete);
+                        deleteRecursively(fullPath);
 
                         upgraded[0] = true;
                         if (verbose) {
                           result.success(String.format("Directory deleted: %s", path));
                         }
-                      } catch (IOException e) {
+                      } catch (IOException | UncheckedIOException e) {
                         result.error(
                             String.format(
                                 "Could not delete recursively: %s (%s %s)",
@@ -196,5 +193,16 @@ public class LayoutHandler {
     }
 
     return result;
+  }
+
+  private static void deleteRecursively(Path directory) throws IOException {
+    List<Path> deepestFirst;
+    try (Stream<Path> paths = Files.walk(directory)) {
+      deepestFirst = paths.sorted(Comparator.reverseOrder()).toList();
+    }
+
+    for (Path path : deepestFirst) {
+      Files.delete(path);
+    }
   }
 }

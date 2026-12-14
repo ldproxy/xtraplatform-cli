@@ -206,7 +206,8 @@ public class CfgHandler {
     Map<String, Object> upgraded = ldproxyCfg.getObjectMapper().readValue(yml.toFile(), AS_MAP);
 
     boolean isUpgraded = false;
-    Map<String, Object> store = (Map<String, Object>) upgraded.getOrDefault("store", Map.of());
+    Map<String, Object> store =
+        new LinkedHashMap<>((Map<String, Object>) upgraded.getOrDefault("store", Map.of()));
     Map<String, Object> proj = (Map<String, Object>) upgraded.getOrDefault("proj", Map.of());
 
     if (store.containsKey("additionalLocations")
@@ -248,6 +249,10 @@ public class CfgHandler {
     }
 
     if (isUpgraded) {
+      if (!store.isEmpty()) {
+        upgraded.put("store", store);
+      }
+
       return Optional.of(
           new Upgrade(
               EntitiesHandler.Type.Entity,

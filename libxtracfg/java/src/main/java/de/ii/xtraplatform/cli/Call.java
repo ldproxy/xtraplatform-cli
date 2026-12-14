@@ -37,16 +37,20 @@ public class Call {
   }
 
   public static Call parse(Map<String, Object> call) {
-    Command command = Command.unknown;
+    Command command = null;
     Optional<String> subcommand = Optional.empty();
     Map<String, Object> parameters = new LinkedHashMap<>();
+
+    if (call == null) {
+      throw new IllegalArgumentException("No command given");
+    }
 
     for (Map.Entry<String, Object> entry : call.entrySet()) {
       String key = entry.getKey();
       Object value = entry.getValue();
 
       if (Objects.equals(key.toLowerCase(), "command")) {
-        command = Command.valueOf(string(value));
+        command = command(string(value));
       } else if (Objects.equals(key.toLowerCase(), "subcommand")) {
         subcommand = Optional.ofNullable(string(value));
       } else {
@@ -54,7 +58,22 @@ public class Call {
       }
     }
 
+    if (command == null) {
+      throw new IllegalArgumentException("No command given");
+    }
+
     return new Call(command, subcommand, parameters);
+  }
+
+  private static Command command(String name) {
+    if (name == null) {
+      throw new IllegalArgumentException("No command given");
+    }
+    try {
+      return Command.valueOf(name);
+    } catch (IllegalArgumentException e) {
+      throw new IllegalArgumentException("Unknown command: " + name);
+    }
   }
 
   private static String string(Object value) {

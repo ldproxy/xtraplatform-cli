@@ -157,13 +157,14 @@ public class Validation extends Messages {
     }
 
     if (type == EntitiesHandler.Type.Overrides && fileInfo.entitySubType.isPresent()) {
-      fileContent =
-          fileContent
-              + "\n"
-              + entityType.substring(0, entityType.length() - 1)
-              + "Type: "
-              + fileInfo.entitySubType.get().toUpperCase()
-              + "\n";
+      String singular = entityType.substring(0, entityType.length() - 1);
+      String[] mainAndSubType = fileInfo.entitySubType.get().toUpperCase().split("/", 2);
+
+      fileContent = fileContent + "\n" + singular + "Type: " + mainAndSubType[0] + "\n";
+
+      if (mainAndSubType.length > 1) {
+        fileContent = fileContent + singular + "SubType: " + mainAndSubType[1] + "\n";
+      }
     }
     return fileContent;
   }

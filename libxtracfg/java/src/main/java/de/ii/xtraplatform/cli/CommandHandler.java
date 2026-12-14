@@ -69,11 +69,21 @@ public class CommandHandler {
 
       return jsonMapper.writeValueAsString(result.asMap());
     } catch (JsonProcessingException e) {
-      return String.format("{\"error\": \"Invalid call: %s\"}", e.getMessage());
+      return error("Invalid call: " + e.getMessage());
+    } catch (IllegalArgumentException e) {
+      return error(e.getMessage());
     } finally {
       if (autoConnect && !explicitConnect) {
         this.context = null;
       }
+    }
+  }
+
+  private String error(String message) {
+    try {
+      return jsonMapper.writeValueAsString(Result.failure(message).asMap());
+    } catch (JsonProcessingException e) {
+      throw new IllegalStateException(e);
     }
   }
 

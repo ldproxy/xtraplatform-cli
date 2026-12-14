@@ -93,23 +93,19 @@ public class FileType extends Common<LdproxyCfg> {
       if (Objects.equals(type, "overrides")) {
         String entityType = path.getFileName().toString();
         Path entityPath =
-            ldproxyCfg.getDataDirectory().resolve(fullPathString.replace("overrides", "entities"));
+            ldproxyCfg.getEntitiesPath().resolve(fullPath.subpath(2, fullPath.getNameCount()));
 
         if (entityPath.toFile().exists()) {
           try {
-            Optional<String> subTypeLine =
-                Files.readLines(entityPath.toFile(), StandardCharsets.UTF_8).stream()
-                    .filter(
-                        line ->
-                            line.startsWith(
-                                entityType.substring(0, entityType.length() - 1) + "Type:"))
-                    .findFirst();
+            List<String> lines = Files.readLines(entityPath.toFile(), StandardCharsets.UTF_8);
+            String singular = entityType.substring(0, entityType.length() - 1);
+            Optional<String> mainType = topLevelValue(lines, singular + "Type:");
+            Optional<String> subType = topLevelValue(lines, singular + "SubType:");
 
-            if (subTypeLine.isPresent()) {
-              String subType =
-                  subTypeLine.get().substring(subTypeLine.get().indexOf(':') + 1).trim();
-
-              return found(entityType, subType);
+            if (mainType.isPresent()) {
+              return found(
+                  entityType,
+                  subType.map(sub -> mainType.get() + "/" + sub).orElse(mainType.get()));
             }
           } catch (IOException e) {
             // ignore
@@ -184,6 +180,13 @@ public class FileType extends Common<LdproxyCfg> {
     }
 
     return Result.empty();
+  }
+
+  private static Optional<String> topLevelValue(List<String> lines, String key) {
+    return lines.stream()
+        .filter(line -> line.startsWith(key))
+        .map(line -> line.substring(key.length()).trim())
+        .findFirst();
   }
 
   private Result found(String entityType) {

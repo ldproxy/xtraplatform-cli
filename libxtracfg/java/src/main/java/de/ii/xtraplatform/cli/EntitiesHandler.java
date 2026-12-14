@@ -73,7 +73,14 @@ public class EntitiesHandler {
     Map<Path, Validation> validations = new LinkedHashMap<>();
     Map<Path, Migration> migrations = new LinkedHashMap<>();
 
-    for (Validation validation : getValidations(ldproxyCfg, type, path)) {
+    List<Validation> validationsForPath = getValidations(ldproxyCfg, type, path);
+
+    if (path.isPresent() && validationsForPath.isEmpty()) {
+      result.error(String.format("No files matched path: %s", path.get()));
+      return result;
+    }
+
+    for (Validation validation : validationsForPath) {
       validations.put(validation.getPath(), validation);
 
       if (validation.getError().isPresent() || validation.hasErrors()) {
@@ -135,7 +142,14 @@ public class EntitiesHandler {
 
     Result result = new Result();
 
-    for (Validation validation : getValidations(ldproxyCfg, type, path)) {
+    List<Validation> validationsForPath = getValidations(ldproxyCfg, type, path);
+
+    if (path.isPresent() && validationsForPath.isEmpty()) {
+      result.error(String.format("No files matched path: %s", path.get()));
+      return result;
+    }
+
+    for (Validation validation : validationsForPath) {
       if (validation.getError().isPresent() || validation.hasErrors()) {
         validation.logErrors(result, verbose);
 
@@ -204,7 +218,14 @@ public class EntitiesHandler {
 
     Result result = new Result();
 
-    for (Validation validation : getValidations(ldproxyCfg, type, path)) {
+    List<Validation> validationsForPath = getValidations(ldproxyCfg, type, path);
+
+    if (path.isPresent() && validationsForPath.isEmpty()) {
+      result.error(String.format("No files matched path: %s", path.get()));
+      return result;
+    }
+
+    for (Validation validation : validationsForPath) {
       if (validation.getError().isPresent() || validation.hasErrors()) {
         ldproxyCfg.ignoreEventsFor(EntityDataDefaultsStore.EVENT_TYPE, validation.getIdentifier());
         ldproxyCfg.ignoreEventsFor(EntityDataStore.EVENT_TYPE_ENTITIES, validation.getIdentifier());
@@ -365,7 +386,7 @@ public class EntitiesHandler {
                         identifier ->
                             path.isEmpty()
                                 || Objects.equals(
-                                    normalize(path.get()),
+                                    normalize(ldproxyCfg, path.get()),
                                     entitiesRel.resolve(identifier.asPath()) + ".yml"))
                     .sorted()
                     .map(
@@ -375,7 +396,7 @@ public class EntitiesHandler {
                         identifier ->
                             path.isEmpty()
                                 || Objects.equals(
-                                    normalize(path.get()),
+                                    normalize(ldproxyCfg, path.get()),
                                     defaultsRel.resolve(identifier.asPath()) + ".yml"))
                     .sorted()
                     .map(
@@ -386,7 +407,7 @@ public class EntitiesHandler {
                     identifier ->
                         path.isEmpty()
                             || Objects.equals(
-                                normalize(path.get()),
+                                normalize(ldproxyCfg, path.get()),
                                 overridesRel.resolve(identifier.asPath()) + ".yml"))
                 .sorted()
                 .map(
@@ -394,8 +415,15 @@ public class EntitiesHandler {
         .collect(Collectors.toList());
   }
 
-  private static String normalize(String path) {
-    return Path.of(path).toString();
+  private static String normalize(LdproxyCfg ldproxyCfg, String path) {
+    Path normalized = Path.of(path).normalize();
+
+    if (normalized.isAbsolute()) {
+      Path dataDirectory = ldproxyCfg.getDataDirectory().toAbsolutePath().normalize();
+      return dataDirectory.relativize(normalized).toString();
+    }
+
+    return normalized.toString();
   }
 
   private static List<Upgrade> getUpgrades(
@@ -480,7 +508,8 @@ public class EntitiesHandler {
             identifier ->
                 path.isEmpty()
                     || Objects.equals(
-                        normalize(path.get()), parentPathRel.resolve(identifier.asPath()) + ".yml"))
+                        normalize(ldproxyCfg, path.get()),
+                        parentPathRel.resolve(identifier.asPath()) + ".yml"))
         .map(
             identifier ->
                 getUpgrade(
@@ -715,7 +744,7 @@ public class EntitiesHandler {
     }
 
     if (force || !diff.isEmpty()) {
-      return Optional.of(new Upgrade(Type.Defaults, relYml, original, upgraded, null, Map.of()));
+      return Optional.of(new Upgrade(Type.Overrides, relYml, original, upgraded, null, Map.of()));
     }
 
     return Optional.empty();
