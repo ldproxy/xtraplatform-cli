@@ -20,16 +20,30 @@ jobs:
           - runner: windows-2022
             type: windows
             platform: windows-amd64
+    env:
+      # linux artifacts are built on the target with the oldest glibc, see .github/scripts/setup-sles.sh
+      BUILD_IMAGE: registry.suse.com/suse/sle15:15.5
     steps:
       - uses: actions/checkout@v4
+      - name: setup sles
+        if: ${{ matrix.os.type == 'linux' }}
+        run: |
+          docker run -d --name sles -v "$PWD:/workspace" -w /workspace \
+            -e CI=true -e CC=gcc-13 -e CXX=g++-13 -e PYTHON=python3.11 -e JAVA_HOME=/opt/graalvm \
+            -e PATH=/opt/go/bin:/opt/node/bin:/opt/graalvm/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+            "$BUILD_IMAGE" sleep infinity
+          docker exec sles .github/scripts/setup-sles.sh
       - uses: actions/setup-node@v4
+        if: ${{ matrix.os.type != 'linux' }}
         with:
           node-version: 20
       - uses: actions/setup-go@v5
+        if: ${{ matrix.os.type != 'linux' }}
         with:
           go-version: "1.23.2"
           cache-dependency-path: xtracfg/go.sum
       - uses: graalvm/setup-graalvm@v1
+        if: ${{ matrix.os.type != 'linux' }}
         with:
           java-version: "21"
           distribution: "graalvm"
@@ -44,20 +58,25 @@ jobs:
           arch: x64
       - name: zlib
         if: ${{ matrix.os.type == 'linux' }}
-        working-directory: /tmp
         env:
           ZLIB_VERSION: 1.3.2 #1.2.13
         run: |
-          wget https://github.com/madler/zlib/releases/download/v${ZLIB_VERSION}/zlib-${ZLIB_VERSION}.tar.gz
-          tar xzvf zlib-${ZLIB_VERSION}.tar.gz
-          mv zlib-${ZLIB_VERSION} zlib
-          cd zlib
-          CFLAGS="-fPIC" ./configure --static
-          make
+          docker exec -w /tmp sles bash -ec "
+            wget https://github.com/madler/zlib/releases/download/v${ZLIB_VERSION}/zlib-${ZLIB_VERSION}.tar.gz
+            tar xzvf zlib-${ZLIB_VERSION}.tar.gz
+            mv zlib-${ZLIB_VERSION} zlib
+            cd zlib
+            CFLAGS=-fPIC ./configure --static
+            make"
       - name: java
+        if: ${{ matrix.os.type != 'linux' }}
         working-directory: ./libxtracfg/java
         run: |
           ./gradlew nativeCompile -PLIB=true
+      - name: java
+        if: ${{ matrix.os.type == 'linux' }}
+        run: |
+          docker exec -w /workspace/libxtracfg/java sles ./gradlew nativeCompile -PLIB=true
       - name: log0
         run: |
           cat ./libxtracfg/java/build/native/nativeCompile/logs/compiler_commands.txt
@@ -65,11 +84,15 @@ jobs:
         run: |
           ls -l ./libxtracfg/c/build
       - name: c
-        if: ${{ matrix.os.type != 'windows' }}
+        if: ${{ matrix.os.type == 'macos' }}
         working-directory: ./libxtracfg/c
         run: |
           ./build.sh
           ./test.sh
+      - name: c
+        if: ${{ matrix.os.type == 'linux' }}
+        run: |
+          docker exec -w /workspace/libxtracfg/c sles bash -ec "./build.sh && ./test.sh"
       - name: c
         if: ${{ matrix.os.type == 'windows' }}
         working-directory: ./libxtracfg/c
@@ -80,11 +103,19 @@ jobs:
         run: |
           ls -l ./libxtracfg/c/build
       - name: js
+        if: ${{ matrix.os.type != 'linux' }}
         working-directory: ./libxtracfg/js/xtracfg-native-binding
         run: |
           npm --loglevel verbose ci
           npm --loglevel verbose run prebuildify
           npm --loglevel verbose run test
+      - name: js
+        if: ${{ matrix.os.type == 'linux' }}
+        run: |
+          docker exec -w /workspace/libxtracfg/js/xtracfg-native-binding sles bash -ec "
+            npm --loglevel verbose ci
+            npm --loglevel verbose run prebuildify
+            npm --loglevel verbose run test"
       - name: log3
         run: |
           ls -R ./libxtracfg/js/xtracfg-native-binding/prebuilds
@@ -132,13 +163,27 @@ jobs:
           #- runner: windows-2022
           #  type: windows
           #  platform: windows-amd64
+    env:
+      # linux artifacts are built on the target with the oldest glibc, see .github/scripts/setup-sles.sh
+      BUILD_IMAGE: registry.suse.com/suse/sle15:15.5
+      TARGET_IMAGES: almalinux:9 registry.suse.com/suse/sle15:15.5 ubuntu:jammy debian:bookworm
     defaults:
       run:
         working-directory: ./xtracfg
         shell: bash
     steps:
       - uses: actions/checkout@v4
+      - name: setup sles
+        if: ${{ matrix.os.type == 'linux' }}
+        working-directory: .
+        run: |
+          docker run -d --name sles -v "$PWD:/workspace" -w /workspace \
+            -e CI=true -e CC=gcc-13 -e CXX=g++-13 -e PYTHON=python3.11 -e JAVA_HOME=/opt/graalvm \
+            -e PATH=/opt/go/bin:/opt/node/bin:/opt/graalvm/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+            "$BUILD_IMAGE" sleep infinity
+          docker exec sles .github/scripts/setup-sles.sh
       - uses: actions/setup-go@v5
+        if: ${{ matrix.os.type != 'linux' }}
         with:
           go-version: "1.23.2"
           cache-dependency-path: xtracfg/go.sum
@@ -161,8 +206,9 @@ jobs:
           CMD_GIT_SHA: github.com/interactive-instruments/xtraplatform-cli/xtracfg/cmd.gitSha=${{ steps.short-sha.outputs.substring }}
           CMD_GIT_TAG: github.com/interactive-instruments/xtraplatform-cli/xtracfg/cmd.gitTag=${{ github.ref_type == 'tag' && github.ref_name || '' }}
           EXT_LDFLAGS: ${{ (matrix.os.type == 'macos' && '-framework CoreServices -framework Foundation') || (matrix.os.type == 'linux' && '-z noexecstack') || '' }}
+          IN_SLES: ${{ matrix.os.type == 'linux' && 'docker exec -w /workspace/xtracfg sles' || '' }}
         run: |
-          go build -o build/xtracfg -ldflags="-s -w -X ${CMD_GIT_TAG} -X ${CMD_GIT_SHA} -X ${CMD_GIT_BRANCH} '-extldflags=${EXT_LDFLAGS}'"
+          $IN_SLES go build -o build/xtracfg -ldflags="-s -w -X ${CMD_GIT_TAG} -X ${CMD_GIT_SHA} -X ${CMD_GIT_BRANCH} '-extldflags=${EXT_LDFLAGS}'"
       - name: log1
         run: |
           ls -lR ./build
@@ -170,6 +216,13 @@ jobs:
         run: |
           ./build/xtracfg --version
           ./build/xtracfg info
+      - name: test on all targets
+        if: ${{ matrix.os.type == 'linux' }}
+        run: |
+          for image in $TARGET_IMAGES; do
+            docker run --rm -v "$PWD:/workspace:ro" -w /workspace "$image" \
+              bash -ec "grep PRETTY_NAME /etc/os-release; ldd --version | head -n 1; ./build/xtracfg --version; ./build/xtracfg info"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: xtracfg-${{ matrix.os.platform }}
