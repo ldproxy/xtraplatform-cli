@@ -117,6 +117,44 @@ class StoreCommandsTest {
   }
 
   @Test
+  void valuesPathFilterMatchesEquivalentPaths() throws Exception {
+    Path query = write("values/queries/api/q.json", "{}\n");
+
+    for (String path :
+        List.of("./values/queries/api/q.json", "values/queries/../queries/api/q.json", query.toString())) {
+      Map<String, Object> response =
+          handle(Map.of("command", "check", "subcommand", "values", "path", path));
+
+      assertEquals(List.of("Everything is fine"), messages(response), path + " -> " + response);
+    }
+  }
+
+  @Test
+  void valuesPathFilterWithoutMatchReportsIt() throws Exception {
+    String path = "values/queries/api/nope.json";
+
+    for (String command : List.of("check", "pre_upgrade", "upgrade")) {
+      Map<String, Object> response =
+          handle(Map.of("command", command, "subcommand", "values", "path", path));
+
+      assertEquals(List.of("No files matched path: " + path), messages(response), command);
+    }
+  }
+
+  @Test
+  void unreadableValueDoesNotAskForConfirmation() throws Exception {
+    write("values/queries/api/broken.json", "{");
+
+    Map<String, Object> response =
+        handle(Map.of("command", "pre_upgrade", "subcommand", "values"));
+
+    List<String> statuses =
+        ((List<Map<String, String>>) response.get("results"))
+            .stream().map(result -> result.get("status")).toList();
+    assertFalse(statuses.contains("CONFIRMATION"), response.toString());
+  }
+
+  @Test
   void invalidOverrideIsReported() throws Exception {
     write("entities/overrides/providers/foo.yml", "---\nconnectionInfo:\n  hostx: other\n");
 
