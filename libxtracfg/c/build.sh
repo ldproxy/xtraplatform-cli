@@ -18,7 +18,7 @@ echo "lib"
 #clang -shared -fpic -Wall -I./ -L./ -I$JAVA_HOME/include -I$JAVA_HOME/include/${PLATFORM} -lxtracfgjni -o libxtracfg.${EXT} ../wrapper/libxtracfg.c 
 
 # static
-clang -c -Wall -fPIC -I./ -I$JAVA_HOME/include -I$JAVA_HOME/include/${PLATFORM} -o libxtracfg.o ../wrapper/libxtracfg.c
+${CC:-clang} -c -Wall -fPIC -I./ -I$JAVA_HOME/include -I$JAVA_HOME/include/${PLATFORM} -o libxtracfg.o ../wrapper/libxtracfg.c
 cp libxtracfgjni.a libxtracfg.a
 ar -rv libxtracfg.a libxtracfg.o
 
@@ -36,7 +36,7 @@ echo "test"
 
 # static
 if [ "$PLATFORM" = "darwin" ]; then
-clang -I./ -L./ -Wl,-framework,CoreServices -ldl -lpthread -Wl,-framework,Foundation -o test ../test/main.c ./libxtracfg.a
+${CC:-clang} -I./ -L./ -Wl,-framework,CoreServices -ldl -lpthread -Wl,-framework,Foundation -o test ../test/main.c ./libxtracfg.a
 else
-clang -I./ -L./ -ldl -lpthread -o test ../test/main.c ./libxtracfg.a
+${CC:-clang} -I./ -L./ -ldl -lpthread -o test ../test/main.c ./libxtracfg.a
 fi

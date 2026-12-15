@@ -4,6 +4,7 @@ package xtracfg
 #cgo CFLAGS: -I ../../c/include
 #cgo LDFLAGS: -L../../c/build -lxtracfg
 #cgo windows LDFLAGS: -lxtracfgjni_static_ext
+#cgo linux LDFLAGS: -ldl
 
 #include <stdlib.h>
 #include "libxtracfg.h"

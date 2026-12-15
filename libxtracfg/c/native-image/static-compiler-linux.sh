@@ -24,7 +24,7 @@ if [[ -z $LIB_NAME ]]; then
     #gcc $*
     GCC_ARGS=$*
     echo "CC $GCC_ARGS" >> ${LOG_FILE}
-    clang $GCC_ARGS
+    ${CC:-clang} $GCC_ARGS
     exit 0
 fi
 
@@ -62,8 +62,8 @@ do
     fi
 done
 
-echo "clang $GCC_ARGS" >> ${LOG_FILE}
-clang $GCC_ARGS
+echo "${CC:-clang} $GCC_ARGS" >> ${LOG_FILE}
+${CC:-clang} $GCC_ARGS
 
 echo "=====================================================" >> ${LOG_FILE}
 echo "                   STATIC LIBRARY                    " >> ${LOG_FILE}
