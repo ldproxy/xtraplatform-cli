@@ -130,6 +130,10 @@ const disconnect = (
       });
 };
 
+// A check reports invalid configuration as ERROR results; the command itself succeeded.
+const isCheckReport = (response: Response): boolean =>
+  response.details?.path !== undefined;
+
 const parseError = (response: Response): Error | undefined => {
   const error = response.error || "";
   const status =
@@ -141,7 +145,7 @@ const parseError = (response: Response): Error | undefined => {
       ? response.results[0].message
       : "";
 
-  if (error.length === 0 && status !== "ERROR") {
+  if (error.length === 0 && (status !== "ERROR" || isCheckReport(response))) {
     return undefined;
   }
 
