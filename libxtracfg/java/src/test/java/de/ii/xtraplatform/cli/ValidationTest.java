@@ -2,13 +2,16 @@ package de.ii.xtraplatform.cli;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import de.ii.ldproxy.cfg.LdproxyCfg;
 import de.ii.xtraplatform.cli.cmd.FileType.FileInfo;
 import de.ii.xtraplatform.values.domain.Identifier;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.MessageFormat;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import shadow.com.networknt.schema.Error;
@@ -54,6 +57,47 @@ class ValidationTest {
     assertEquals(
         List.of("$.connectionInfo.dialect: is redundant and can be removed"),
         validation.getWarnings());
+  }
+
+  @Test
+  void validatorMessagesUseLegacyPaths(@TempDir Path store) throws Exception {
+    Path relPath = Path.of("entities/instances/providers/foo.yml");
+    Path file = store.resolve(relPath);
+    Files.createDirectories(file.getParent());
+    Files.writeString(
+        file,
+        String.join(
+            "\n",
+            "---",
+            "id: foo",
+            "labell: x",
+            "providerType: FEATURE",
+            "providerSubType: SQL",
+            "connectionInfo:",
+            "  host: localhost",
+            "  database: db",
+            "  assumeExternalChanges: true",
+            "types:",
+            "  my-type:",
+            "    sourcePath: /bar",
+            "    type: OBJECT",
+            "    label: [1]",
+            ""));
+    FileInfo fileInfo = new FileInfo("providers", null, null, null, null);
+    Validation validation =
+        new Validation(
+            EntitiesHandler.Type.Entity, Identifier.from("foo", "providers"), relPath, fileInfo);
+
+    validation.validate(LdproxyCfg.create(store), fileInfo);
+
+    assertEquals(
+        List.of("$.types.my-type.label: array found, [string, number, boolean, null] expected"),
+        validation.getErrors());
+    assertEquals(
+        List.of(
+            "$.connectionInfo.assumeExternalChanges: is deprecated and should be upgraded",
+            "$.labell is unknown for type FeatureProviderSqlData"),
+        validation.getWarnings().stream().sorted().toList());
   }
 
   private static Validation validation() {

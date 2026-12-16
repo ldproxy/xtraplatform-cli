@@ -70,21 +70,12 @@ public class Validation extends Messages {
       String fileContent =
           loadFileContent(ldproxyCfg.getDataDirectory().resolve(getPath()), getType(), fileInfo);
 
-      for (Error msg : ldproxyCfg.validateEntity(fileContent, fileInfo.entityType)) {
-        if ( // msg.getMessage().contains("string found, boolean expected") ||
-        // msg.getMessage().contains("integer found, string expected") ||
-        msg.getMessage().contains(".tileProviderId: is deprecated")
-            || (getType() == EntitiesHandler.Type.Defaults
-                && (
-                /*msg.getMessage().contains("$.serviceType: is missing but it is required")
-                || msg.getMessage().contains("$.providerType: is missing but it is required")
-                ||*/ msg.getMessage()
-                        .contains("$.providerSubType: is missing but it is required")
-                    || msg.getMessage()
-                        .contains("$.featureProviderType: is missing but it is required")))) {
-          // ignore
+      for (Error validatorMsg : ldproxyCfg.validateEntity(fileContent, fileInfo.entityType)) {
+        if (isIgnored(validatorMsg)) {
           continue;
         }
+
+        Error msg = withLegacyPath(validatorMsg);
 
         if (fileInfo.subProperty.isPresent()) {
           String newMessage =
@@ -105,11 +96,56 @@ public class Validation extends Messages {
     }
   }
 
+  private static final Set<String> NOT_REQUIRED_IN_DEFAULTS =
+      Set.of("providerSubType", "featureProviderType");
+
+  private boolean isIgnored(Error msg) {
+    NodePath location = msg.getInstanceLocation();
+    if (DeprecatedKeyword.isDeprecated(msg)
+        && location.getNameCount() > 0
+        && "tileProviderId".equals(location.getElement(location.getNameCount() - 1))) {
+      return true;
+    }
+
+    return getType() == EntitiesHandler.Type.Defaults
+        && Objects.equals(msg.getKeyword(), KeywordType.REQUIRED.getValue())
+        && NOT_REQUIRED_IN_DEFAULTS.contains(msg.getProperty());
+  }
+
+  /**
+   * The validator reports JSON pointer locations and no longer prefixes messages with them (or
+   * fills the {0} placeholder of deprecated messages). The editor and the subProperty handling
+   * below expect the "$.a.b: message" format, so restore it.
+   */
+  private static Error withLegacyPath(Error msg) {
+    NodePath location = legacyPath(msg.getInstanceLocation());
+    String text =
+        DeprecatedKeyword.isDeprecated(msg)
+            ? "is deprecated and should be upgraded"
+            : msg.getMessage();
+
+    return copyWith(msg, location, String.format("%s: %s", location, text));
+  }
+
+  private static NodePath legacyPath(NodePath location) {
+    NodePath legacy = new NodePath(PathType.LEGACY);
+    for (int i = 0; i < location.getNameCount(); i++) {
+      Object element = location.getElement(i);
+      legacy =
+          element instanceof Integer index ? legacy.append(index) : legacy.append(element.toString());
+    }
+    return legacy;
+  }
+
   private static Error copyWith(Error msg, String newMessage) {
+    return copyWith(msg, msg.getInstanceLocation(), newMessage);
+  }
+
+  private static Error copyWith(Error msg, NodePath instanceLocation, String newMessage) {
     return new Error.Builder()
         .keyword(msg.getKeyword())
         .messageKey(msg.getMessageKey())
-        .instanceLocation(msg.getInstanceLocation())
+        .instanceLocation(instanceLocation)
         .property(msg.getProperty())
         .messageSupplier(() -> newMessage)
         .schemaLocation(msg.getSchemaLocation())
