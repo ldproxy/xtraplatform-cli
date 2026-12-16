@@ -60,6 +60,21 @@ class ValidationTest {
   }
 
   @Test
+  void redundantCheckHandlesBuildingBlocksThatOnlyGainSettings() {
+    Validation validation = validation();
+
+    validation.validateRedundant(
+        Map.of("id", "foo", "api", List.of(Map.of("buildingBlock", "QUERYABLES", "enabled", true))),
+        Map.of(
+            "id",
+            "foo",
+            "api",
+            List.of(Map.of("buildingBlock", "QUERYABLES", "enabled", true, "caching", Map.of()))));
+
+    assertEquals(List.of(), validation.getWarnings());
+  }
+
+  @Test
   void validatorMessagesUseLegacyPaths(@TempDir Path store) throws Exception {
     Path relPath = Path.of("entities/instances/providers/foo.yml");
     Path file = store.resolve(relPath);

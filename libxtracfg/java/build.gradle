@@ -18,10 +18,10 @@ version = '1.0.0'
 repositories {
     //mavenLocal()
     maven {
-        url "https://dl.interactive-instruments.de/repository/maven-snapshots/"
+        url "https://mvn.iide.io/snapshots/"
     }
     maven {
-        url "https://dl.interactive-instruments.de/repository/maven-releases/"
+        url "https://mvn.iide.io/releases/"
     }
     mavenCentral()
 }
